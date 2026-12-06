@@ -120,6 +120,7 @@ export function DeleteAccountModal({
     >
       <div
         className="record-dialog"
+        data-harmonized="delete-account"
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-account-title"
@@ -127,16 +128,17 @@ export function DeleteAccountModal({
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
         style={{
-          maxWidth: "480px",
+          maxWidth: "460px",
           width: "100%",
-          padding: "1.75rem 1.5rem",
+          padding: "1.5rem",
           backgroundColor: "var(--paper, #faf8f1)",
           color: "var(--ink, #18342d)",
-          borderRadius: "8px",
-          boxShadow: "0 20px 40px rgba(0, 0, 0, 0.3)",
+          border: "1px solid var(--line, #dce4da)",
+          borderRadius: "12px",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
           display: "flex",
           flexDirection: "column",
-          gap: "1.1rem",
+          gap: "1rem",
         }}
       >
         {/* Cabecera con advertencia */}
@@ -317,31 +319,26 @@ export function DeleteAccountModal({
         <div
           style={{
             display: "flex",
-            gap: "0.75rem",
-            marginTop: "0.5rem",
-            justifyContent: "flex-end",
+            gap: "10px",
+            marginTop: "0.25rem",
+            justifyContent: "center",
+            flexWrap: "wrap",
           }}
         >
           <button
             type="button"
-            className="button button--outline"
+            className="button button--outline confirm-dialog-btn"
             disabled={isDeleting}
             onClick={onClose}
-            style={{
-              padding: "0.5rem 1rem",
-              fontSize: "0.85rem",
-            }}
           >
             Cancelar
           </button>
           <button
             type="button"
-            className="button"
+            className="button confirm-dialog-btn"
             disabled={!isMatch || isDeleting}
             onClick={handleDelete}
             style={{
-              padding: "0.5rem 1.1rem",
-              fontSize: "0.85rem",
               backgroundColor: isMatch ? "var(--danger, #a34f3d)" : "#ccc",
               color: "#ffffff",
               cursor: isMatch && !isDeleting ? "pointer" : "not-allowed",
@@ -349,7 +346,7 @@ export function DeleteAccountModal({
               fontWeight: 600,
             }}
           >
-            {isDeleting ? "Eliminando cuenta…" : "Eliminar mi cuenta definitivamente"}
+            {isDeleting ? "Eliminando cuenta…" : "Eliminar mi cuenta"}
           </button>
         </div>
       </div>

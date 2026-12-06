@@ -491,10 +491,10 @@ textarea:focus {
   background: rgba(42, 31, 61, 0.53);
 }
 
-/* ── PWA Install Prompt ────────────────── */
-@keyframes installSlideUp {
+/* ── PWA Install Prompt (Lighter Floating Bottom Card) ── */
+@keyframes installCardIn {
   from {
-    transform: translateY(100%);
+    transform: translateY(18px);
     opacity: 0;
   }
 
@@ -504,166 +504,158 @@ textarea:focus {
   }
 }
 
-@keyframes installSlideDown {
+@keyframes installCardOut {
   from {
     transform: translateY(0);
     opacity: 1;
   }
 
   to {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-}
-
-@keyframes installOverlayIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes installOverlayOut {
-  from {
-    opacity: 1;
-  }
-
-  to {
+    transform: translateY(14px);
     opacity: 0;
   }
 }
 
 .install-prompt-overlay {
   position: fixed;
-  inset: 0;
+  left: 12px;
+  right: 12px;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   z-index: 200;
-  background: rgba(20, 40, 35, 0.45);
   display: flex;
-  align-items: flex-end;
   justify-content: center;
-  padding: 0;
-  overscroll-behavior: contain; animation: installOverlayIn 0.3s ease;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  pointer-events: none;
+  overscroll-behavior: contain;
 }
 
 .install-prompt-overlay--closing {
-  pointer-events: none; animation: installOverlayOut 0.28s ease forwards;
+  pointer-events: none;
 }
 
 .install-prompt-dialog {
-  background: #fffdf8;
+  pointer-events: auto;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid var(--line);
   width: 100%;
-  max-width: 480px;
-  padding: 28px 24px 22px;
-  border-radius: 20px 20px 0 0;
-  box-shadow: 0 -8px 40px rgba(16, 45, 36, 0.25);
+  max-width: 440px;
+  padding: 14px 14px 12px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   position: relative;
-  animation: installSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: installCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
+  gap: 10px;
+}
+
+.mode-experiences .install-prompt-dialog {
+  background: #1e1e2e;
+  border-color: #313244;
+  color: #f0f0f0;
 }
 
 .install-prompt-dialog--closing {
-  animation: installSlideDown 0.28s ease forwards;
+  animation: installCardOut 0.24s ease forwards;
+  pointer-events: none;
+}
+
+.install-prompt-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
 }
 
 .install-prompt-close {
-  position: absolute;
-  top: 14px;
-  right: 14px;
   border: 0;
-  background: rgba(0, 0, 0, 0.05);
-  border-radius: 50%;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
+  background: transparent;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--muted);
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  flex-shrink: 0;
+  transition: color var(--transition);
 }
 
 .install-prompt-close:hover {
-  background: rgba(0, 0, 0, 0.1);
   color: var(--ink);
 }
 
 .install-prompt-icon {
-  width: 56px;
-  height: 56px;
-  background: transparent;
-  border-radius: 0;
+  width: 40px;
+  height: 40px;
+  background: var(--paper, #faf8f1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  margin-bottom: 14px;
-  box-shadow: none;
+  flex-shrink: 0;
+  overflow: hidden;
 }
 
-.install-prompt-icon svg {
-  width: 34px;
-  height: 34px;
+.mode-experiences .install-prompt-icon {
+  background: #11111b;
+  border-color: #313244;
+}
+
+.install-prompt-copy {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
 }
 
 .install-prompt-title {
   font-family: var(--font-sans);
-  font-size: 22px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
-  margin: 0 0 6px;
+  margin: 0 0 2px;
   letter-spacing: 0.13em;
 }
 
 .install-prompt-subtitle {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 0 0 18px;
-  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.install-prompt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .install-prompt-btn {
-  margin-bottom: 14px;
-  font-size: 15px !important;
-  padding: 13px 20px !important;
-  border-radius: 12px !important;
-  gap: 10px !important;
-}
-
-.install-prompt-ios-steps {
-  background: #f0f6f2;
-  border-radius: 10px;
-  padding: 14px 18px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: #3c5148;
-}
-
-.install-prompt-ios-steps p {
-  margin: 0;
+  padding: 6px 14px !important;
+  border-radius: 8px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  gap: 6px !important;
+  margin-left: auto;
 }
 
 .install-prompt-share-icon {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  color: #245f52;
+  color: var(--pine);
 }
 
 .install-prompt-dismiss {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--muted);
   cursor: pointer;
-  padding: 4px 0;
+  padding: 2px 0;
   user-select: none;
   transition: color var(--transition);
 }
@@ -673,8 +665,8 @@ textarea:focus {
 }
 
 .install-prompt-dismiss input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   accent-color: var(--pine);
   cursor: pointer;
 }
@@ -713,16 +705,40 @@ textarea:focus {
 }
 
 
-/* ── Non-blocking Background Upload Queue Toast ─────────── */
+/* ── Unified Non-blocking Toast & Upload Queue Stack ─────────── */
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toastSlideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
 .upload-queue-stack {
   position: fixed;
   bottom: 20px;
   left: 20px;
-  z-index: 9500;
+  z-index: 9999;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
 }
 
 @media (max-width: 768px) {
@@ -730,11 +746,13 @@ textarea:focus {
     left: 16px;
     right: 16px;
     max-width: none;
+    align-items: center;
     bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 .upload-queue-toast {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -743,10 +761,124 @@ textarea:focus {
   background: #ffffff;
   color: var(--ink);
   border: 1px solid var(--line);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   font-size: 13px;
   font-weight: 500;
-  animation: fadeUp 0.2s ease-out;
+  max-width: 100%;
+  animation: toastSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.upload-queue-toast--exiting {
+  animation: toastSlideDown 0.2s ease forwards;
+  pointer-events: none;
+}
+
+.upload-queue-toast--notice {
+  padding: 10px 16px;
+}
+
+.upload-queue-text--notice {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  .upload-queue-text--notice {
+    text-align: center;
+  }
+}
+
+/* ── Harmonized Confirmation & Secondary Dialogs ─────────────── */
+.confirm-backdrop,
+.harmonized-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100060;
+  background-color: rgba(15, 23, 20, 0.36);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.confirm-dialog,
+.harmonized-dialog {
+  width: 100%;
+  max-width: 360px;
+  padding: 20px;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  overscroll-behavior: contain;
+  text-align: center;
+}
+
+.harmonized-dialog {
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mode-experiences .confirm-dialog,
+.mode-experiences .harmonized-dialog,
+.mode-experiences [data-harmonized="delete-account"],
+.mode-experiences .selecting-location-banner {
+  background: #1e1e2e !important;
+  border-color: #313244 !important;
+  color: #f0f0f0 !important;
+}
+
+.mode-experiences .harmonized-dialog input,
+.mode-experiences .harmonized-dialog textarea,
+.mode-experiences [data-harmonized="delete-account"] input {
+  background: #11111b !important;
+  border-color: #313244 !important;
+  color: #f0f0f0 !important;
+}
+
+.confirm-dialog-title {
+  margin: 0 0 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: inherit;
+}
+
+.confirm-dialog-actions,
+.harmonized-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.confirm-dialog-btn {
+  padding: 7px 16px !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  min-height: 0 !important;
+}
+
+.harmonized-close-btn {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.harmonized-close-btn:hover {
+  color: var(--ink);
 }
 
 .mode-experiences .upload-queue-toast {

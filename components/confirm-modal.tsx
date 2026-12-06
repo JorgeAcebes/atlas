@@ -51,19 +51,8 @@ export function ConfirmModal({
 
   return createPortal(
     <div
-      className="modal-backdrop"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 100060,
-        backgroundColor: "rgba(0, 0, 0, 0.75)",
-        backdropFilter: "blur(4px)",
-        WebkitBackdropFilter: "blur(4px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-      }}
+      className="modal-backdrop confirm-backdrop"
+      style={{ zIndex: 100060 }}
       onClick={onCancel}
       onWheel={(e) => e.stopPropagation()}
     >
@@ -72,26 +61,20 @@ export function ConfirmModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          maxWidth: 400,
-          width: "100%",
-          textAlign: "center",
-          padding: "32px 24px",
-          background: "#ffffff",
-          borderRadius: "16px",
-          boxShadow: "0 12px 40px rgba(0, 0, 0, 0.4)",
-          overscrollBehavior: "contain",
-          color: "#1c2b24",
-        }}
       >
-        <h3 style={{ margin: "0 0 24px 0", fontSize: 18, fontWeight: 600 }}>{message}</h3>
-        <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
-          <button className="button button--quiet" onClick={onCancel} style={{ flex: 1 }}>
+        <h3 className="confirm-dialog-title">{message}</h3>
+        <div className="confirm-dialog-actions">
+          <button
+            type="button"
+            className="button button--quiet confirm-dialog-btn"
+            onClick={onCancel}
+          >
             {cancelText}
           </button>
           <button
-            className="button"
-            style={{ flex: 1, backgroundColor: "var(--danger, #a34f3d)", color: "#fff" }}
+            type="button"
+            className="button confirm-dialog-btn"
+            style={{ backgroundColor: "var(--danger, #a34f3d)", color: "#fff" }}
             onClick={onConfirm}
           >
             {confirmText}

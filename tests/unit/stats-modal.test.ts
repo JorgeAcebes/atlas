@@ -409,7 +409,8 @@ describe("Mobile-only Stats Button & Modal (Mis Estadísticas)", () => {
     expect(statsModalFile).toContain("experiencesTimeline");
     expect(statsModalFile).toContain("stats-travel-chip--experience");
     expect(statsModalFile).toContain("Categorías de Experiencias");
-    expect(statsModalFile).toContain("Experiencias Registradas");
+    expect(statsModalFile).not.toContain("Experiencias Registradas");
+    expect(statsModalFile).not.toContain("Por Vivir");
 
     // Direct entry from experiences mode
     expect(trackerFile).toContain('initialMode={experiencesMode ? "experiences" : currentMode}');

@@ -99,39 +99,15 @@ export function PhotoModals({
             typeof document !== "undefined" &&
             createPortal(
               <div
-                className="modal-backdrop"
-                style={{
-                  position: "fixed",
-                  inset: 0,
-                  zIndex: 100050,
-                  backgroundColor: "rgba(0, 0, 0, 0.75)",
-                  backdropFilter: "blur(4px)",
-                  WebkitBackdropFilter: "blur(4px)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "16px",
-                }}
+                className="modal-backdrop harmonized-backdrop"
+                style={{ zIndex: 100050 }}
                 onClick={() => setLightboxCaptionModalOpen(false)}
                 onWheel={(e) => e.stopPropagation()}
               >
                 <div
-                  className="record-dialog"
+                  className="record-dialog harmonized-dialog"
                   role="dialog"
                   aria-modal="true"
-                  style={{
-                    width: "100%",
-                    maxWidth: "460px",
-                    padding: "24px",
-                    background: "#ffffff",
-                    borderRadius: "16px",
-                    boxShadow: "0 12px 40px rgba(0, 0, 0, 0.4)",
-                    color: "#1c2b24",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "16px",
-                    overscrollBehavior: "contain",
-                  }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div
@@ -144,8 +120,8 @@ export function PhotoModals({
                     <h3
                       style={{
                         margin: 0,
-                        fontSize: "18px",
-                        fontWeight: "bold",
+                        fontSize: "16px",
+                        fontWeight: 700,
                         fontFamily: "var(--font-display, serif)",
                       }}
                     >
@@ -153,24 +129,15 @@ export function PhotoModals({
                     </h3>
                     <button
                       type="button"
+                      className="harmonized-close-btn"
                       onClick={() => setLightboxCaptionModalOpen(false)}
                       aria-label="Cerrar modal"
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        cursor: "pointer",
-                        color: "#666",
-                        padding: "4px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
                     >
-                      <IconClose style={{ width: 18, height: 18 }} />
+                      <IconClose style={{ width: 17, height: 17 }} />
                     </button>
                   </div>
 
-                  <p style={{ margin: 0, fontSize: "13px", color: "var(--muted, #666)" }}>
+                  <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)", textAlign: "left" }}>
                     Escribe un pie de foto o recuerdo para esta fotografía.
                   </p>
 
@@ -191,12 +158,13 @@ export function PhotoModals({
                     }}
                     style={{
                       width: "100%",
-                      padding: "10px 14px",
+                      padding: "10px 12px",
                       borderRadius: "8px",
-                      border: "1px solid var(--border, #dce4da)",
-                      minHeight: "110px",
+                      border: "1px solid var(--line)",
+                      background: "var(--paper)",
+                      minHeight: "96px",
                       resize: "vertical",
-                      fontSize: "14px",
+                      fontSize: "13.5px",
                       fontFamily: "inherit",
                       color: "inherit",
                       boxSizing: "border-box",
@@ -204,30 +172,21 @@ export function PhotoModals({
                     }}
                   />
 
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "flex-end",
-                      gap: "10px",
-                      marginTop: "4px",
-                    }}
-                  >
+                  <div className="harmonized-dialog-actions">
                     <button
                       type="button"
-                      className="button button--quiet"
+                      className="button button--quiet confirm-dialog-btn"
                       onClick={() => setLightboxCaptionModalOpen(false)}
                       disabled={saving}
-                      style={{ minWidth: "90px" }}
                     >
                       Cancelar
                     </button>
                     <button
                       type="button"
-                      className="button"
+                      className="button confirm-dialog-btn"
                       style={{
-                        backgroundColor: "var(--pine, #2E5C4B)",
+                        backgroundColor: "var(--pine, #245f52)",
                         color: "#ffffff",
-                        minWidth: "100px",
                       }}
                       onClick={onSaveCaption}
                       disabled={saving}
@@ -303,21 +262,21 @@ export function PhotoModals({
 
       {assignToRecordModalOpen && (
         <div
-          className="modal-backdrop"
+          className="modal-backdrop harmonized-backdrop"
+          style={{ zIndex: 100060 }}
           onClick={() => setAssignToRecordModalOpen(false)}
           onWheel={(e) => e.stopPropagation()}
-          style={{ zIndex: 100060 }}
         >
           <div
-            className="auth-dialog"
+            className="auth-dialog harmonized-dialog"
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
-            style={{ overscrollBehavior: "contain" }}
+            style={{ textAlign: "left" }}
           >
-            <h2>Asignar a registro</h2>
-            <p style={{ color: "var(--muted)", fontSize: "14px", marginBottom: "20px" }}>
+            <h2 style={{ margin: 0, fontSize: "17px" }}>Asignar a registro</h2>
+            <p style={{ color: "var(--muted)", fontSize: "13px", margin: 0 }}>
               Selecciona el registro al que asignar {selectedPhotosForEdit.length} foto
               {selectedPhotosForEdit.length !== 1 ? "s" : ""}:
             </p>
@@ -361,14 +320,15 @@ export function PhotoModals({
                 + Crear nuevo registro
               </button>
             </div>
-            <button
-              type="button"
-              className="button button--quiet button--wide"
-              style={{ marginTop: "16px" }}
-              onClick={() => setAssignToRecordModalOpen(false)}
-            >
-              Cancelar
-            </button>
+            <div className="harmonized-dialog-actions">
+              <button
+                type="button"
+                className="button button--quiet confirm-dialog-btn"
+                onClick={() => setAssignToRecordModalOpen(false)}
+              >
+                Cancelar
+              </button>
+            </div>
           </div>
         </div>
       )}

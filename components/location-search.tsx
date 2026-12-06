@@ -17,9 +17,10 @@ type Props = {
   placeholder?: string;
   className?: string;
   style?: React.CSSProperties;
+  autoFocus?: boolean;
 };
 
-export function LocationSearch({ value, onChange, onSelect, placeholder = "Buscar ubicación...", className = "", style }: Props) {
+export function LocationSearch({ value, onChange, onSelect, placeholder = "Buscar ubicación...", className = "", style, autoFocus }: Props) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -85,6 +86,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
         <Search style={{ position: 'absolute', left: 12, color: 'var(--muted)', width: 18, height: 18 }} />
         <input
           type="text"
+          autoFocus={autoFocus}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => { if (results.length > 0) setIsOpen(true); }}

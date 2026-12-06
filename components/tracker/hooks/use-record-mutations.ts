@@ -40,7 +40,13 @@ interface UseRecordMutationsOptions {
   setRecordOpen: (open: boolean) => void;
   setAuthOpen: (tab: "login" | "register" | false) => void;
   setConfirmConfig: React.Dispatch<
-    React.SetStateAction<{ isOpen: boolean; message: string; onConfirm: () => void } | null>
+    React.SetStateAction<{
+      isOpen: boolean;
+      message: string;
+      confirmText?: string;
+      cancelText?: string;
+      onConfirm: () => void;
+    } | null>
   >;
   lightboxPhoto: SummitPhoto | null;
   setLightboxPhoto: React.Dispatch<React.SetStateAction<SummitPhoto | null>>;
@@ -93,18 +99,30 @@ export function useRecordMutations({
     setNotice("");
 
     if (hasWishlist) {
-      const prevSnapshot = ascents;
-      setAscents((prev) => prev.filter((a) => !(a.summit_id === selected.id && a.is_wishlist)));
-      setNotice("Eliminado de tu lista de deseos.");
+      const targetId = selected.id;
+      const targetTitle = selected.title;
+      setConfirmConfig({
+        isOpen: true,
+        message: `¿Quitar ${targetTitle} de tu lista de deseos?`,
+        confirmText: "Quitar",
+        onConfirm: async () => {
+          if (!supabase || !session) return;
+          const prevSnapshot = ascents;
+          setAscents((prev) =>
+            prev.filter((a) => !(a.summit_id === targetId && a.is_wishlist))
+          );
+          setNotice("Eliminado de tu lista de deseos.");
 
-      const { error } = await supabase
-        .from("ascents")
-        .delete()
-        .match({ user_id: session.user.id, summit_id: selected.id, is_wishlist: true });
-      if (error) {
-        setAscents(prevSnapshot);
-        setNotice(error.message);
-      }
+          const { error } = await supabase
+            .from("ascents")
+            .delete()
+            .match({ user_id: session.user.id, summit_id: targetId, is_wishlist: true });
+          if (error) {
+            setAscents(prevSnapshot);
+            setNotice(error.message);
+          }
+        },
+      });
       return;
     }
 

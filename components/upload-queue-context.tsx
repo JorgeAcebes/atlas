@@ -32,24 +32,38 @@ interface UploadJobState {
   totalCount: number;
   uploadedCount: number;
   status: "uploading" | "done" | "error";
+  exiting?: boolean;
   errorMessage?: string;
   job: EnqueuePhotoUploadJob;
+}
+
+interface NoticeToastState {
+  id: string;
+  message: string;
+  exiting: boolean;
 }
 
 interface UploadQueueContextValue {
   enqueuePhotoUpload: (job: EnqueuePhotoUploadJob) => void;
   hasActiveUploads: boolean;
+  showToast: (message: string, durationMs?: number) => void;
+  clearToast: () => void;
 }
 
 const UploadQueueContext = createContext<UploadQueueContextValue>({
   enqueuePhotoUpload: () => {},
   hasActiveUploads: false,
+  showToast: () => {},
+  clearToast: () => {},
 });
 
 export function UploadQueueProvider({ children }: { children: React.ReactNode }) {
   const [jobs, setJobs] = useState<UploadJobState[]>([]);
+  const [notices, setNotices] = useState<NoticeToastState[]>([]);
   const mountedRef = useRef(true);
   const dismissTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -57,8 +71,60 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
     return () => {
       mountedRef.current = false;
       Object.values(timers).forEach(clearTimeout);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (noticeExitTimerRef.current) clearTimeout(noticeExitTimerRef.current);
     };
   }, []);
+
+  const clearToast = useCallback(() => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    if (noticeExitTimerRef.current) {
+      clearTimeout(noticeExitTimerRef.current);
+      noticeExitTimerRef.current = null;
+    }
+    setNotices((prev) => prev.map((n) => ({ ...n, exiting: true })));
+    noticeExitTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) {
+        setNotices([]);
+      }
+      noticeExitTimerRef.current = null;
+    }, 200);
+  }, []);
+
+  const showToast = useCallback((message: string, durationMs = 3500) => {
+    const trimmed = message.trim();
+    if (!trimmed) {
+      clearToast();
+      return;
+    }
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    if (noticeExitTimerRef.current) {
+      clearTimeout(noticeExitTimerRef.current);
+      noticeExitTimerRef.current = null;
+    }
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `notice-${Date.now()}-${Math.random()}`;
+    setNotices([{ id, message: trimmed, exiting: false }]);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      if (!mountedRef.current) return;
+      setNotices((prev) => prev.map((n) => (n.id === id ? { ...n, exiting: true } : n)));
+      noticeExitTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) {
+          setNotices((prev) => prev.filter((n) => n.id !== id));
+        }
+        noticeExitTimerRef.current = null;
+      }, 200);
+    }, durationMs);
+  }, [clearToast]);
 
   const hasActiveUploads = jobs.some((j) => j.status === "uploading");
 
@@ -167,9 +233,14 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
         if (dismissTimersRef.current[jobId]) clearTimeout(dismissTimersRef.current[jobId]);
         dismissTimersRef.current[jobId] = setTimeout(() => {
           if (mountedRef.current) {
-            setJobs((prev) => prev.filter((j) => j.id !== jobId));
+            setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, exiting: true } : j)));
           }
-          delete dismissTimersRef.current[jobId];
+          dismissTimersRef.current[jobId] = setTimeout(() => {
+            if (mountedRef.current) {
+              setJobs((prev) => prev.filter((j) => j.id !== jobId));
+            }
+            delete dismissTimersRef.current[jobId];
+          }, 210);
         }, 2500);
       }
     } catch (err: any) {
@@ -243,14 +314,16 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
   };
 
   return (
-    <UploadQueueContext.Provider value={{ enqueuePhotoUpload, hasActiveUploads }}>
+    <UploadQueueContext.Provider value={{ enqueuePhotoUpload, hasActiveUploads, showToast, clearToast }}>
       {children}
-      {jobs.length > 0 && (
+      {(jobs.length > 0 || notices.length > 0) && (
         <div className="upload-queue-stack" role="status" aria-live="polite">
           {jobs.map((jobState) => (
             <div
               key={jobState.id}
-              className={`upload-queue-toast upload-queue-toast--${jobState.status}`}
+              className={`upload-queue-toast upload-queue-toast--${jobState.status}${
+                jobState.exiting ? " upload-queue-toast--exiting" : ""
+              }`}
             >
               {jobState.status === "uploading" && (
                 <>
@@ -298,6 +371,16 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
               )}
             </div>
           ))}
+          {notices.map((notice) => (
+            <div
+              key={notice.id}
+              className={`upload-queue-toast upload-queue-toast--notice${
+                notice.exiting ? " upload-queue-toast--exiting" : ""
+              }`}
+            >
+              <span className="upload-queue-text upload-queue-text--notice">{notice.message}</span>
+            </div>
+          ))}
         </div>
       )}
     </UploadQueueContext.Provider>
@@ -306,4 +389,9 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
 
 export function useUploadQueue() {
   return useContext(UploadQueueContext);
+}
+
+export function useToast() {
+  const { showToast, clearToast } = useContext(UploadQueueContext);
+  return { showToast, clearToast };
 }

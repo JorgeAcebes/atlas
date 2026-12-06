@@ -18,6 +18,7 @@ import { useScrollLock } from "@/lib/scroll-lock";
 import { getLocationInfo } from "@/lib/stats-utils";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/components/auth-context";
+import { useUploadQueue } from "@/components/upload-queue-context";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { usePendingRequests } from "@/components/use-pending-requests";
 import { useHorizontalModeSwipe } from "@/hooks/use-horizontal-mode-swipe";
@@ -189,7 +190,14 @@ export function SummitTracker({
   );
   const [listFilter, setListFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [notice, setNotice] = useState("");
+  const { showToast, clearToast } = useUploadQueue();
+  const setNotice = useCallback(
+    (msg: string) => {
+      if (!msg) clearToast();
+      else showToast(msg, 3500);
+    },
+    [showToast, clearToast]
+  );
   const [saving, setSaving] = useState(false);
   const [showWishlistNoteEditor, setShowWishlistNoteEditor] = useState(false);
   const [wishlistNoteText, setWishlistNoteText] = useState("");
@@ -208,6 +216,8 @@ export function SummitTracker({
   const [confirmConfig, setConfirmConfig] = useState<{
     isOpen: boolean;
     message: string;
+    confirmText?: string;
+    cancelText?: string;
     onConfirm: () => void;
   } | null>(null);
   const [selectingLocationForExp, setSelectingLocationForExp] = useState<string | null>(null);
@@ -611,12 +621,6 @@ export function SummitTracker({
     }, 150);
     return () => clearTimeout(timeout);
   }, [selected?.sub_item_id]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timeout = setTimeout(() => setNotice(""), 4000);
-    return () => clearTimeout(timeout);
-  }, [notice]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -1479,12 +1483,6 @@ export function SummitTracker({
         />
       )}
 
-      {notice && (
-        <div className="toast" role="status">
-          {notice}
-        </div>
-      )}
-
       {(lightboxPhoto || selectedPhotosForEdit.length > 0 || assignToRecordModalOpen || editorPhoto) && (
         <PhotoModals
           lightboxPhoto={lightboxPhoto}
@@ -1678,6 +1676,8 @@ export function SummitTracker({
         <ConfirmModal
           isOpen={confirmConfig.isOpen}
           message={confirmConfig.message}
+          confirmText={confirmConfig.confirmText}
+          cancelText={confirmConfig.cancelText}
           onConfirm={() => {
             confirmConfig.onConfirm();
             setConfirmConfig(null);

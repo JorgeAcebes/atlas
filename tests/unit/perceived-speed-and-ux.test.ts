@@ -50,7 +50,7 @@ describe("Corrección de scroll en Social/Ranking y precarga en reposo", () => {
     const prompt = readFile("components/install-prompt.tsx");
     expect(tracker).toContain("isActive && isScrollLocked");
     expect(prompt).toContain("isActive");
-    expect(prompt).toContain("useScrollLock(showPrompt)");
+    expect(prompt).toContain('aria-modal="false"');
   });
 
   it("Ranking precarga avatares en segundo plano y renderiza esqueletos inmediatos", () => {

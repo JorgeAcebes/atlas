@@ -15,6 +15,7 @@ import {
 } from "@/lib/progress-utils";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { useAuth } from "@/components/auth-context";
+import { useUploadQueue } from "@/components/upload-queue-context";
 import { FeedTab } from "@/components/feed-tab";
 import { SocialHero } from "@/components/social/social-hero";
 import { ConnectionsModal } from "@/components/social/connections-modal";
@@ -94,9 +95,8 @@ export function SocialTab({
     typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [toastNotice, setToastNotice] = useState<string | null>(null);
+  const { showToast } = useUploadQueue();
   const [mounted, setMounted] = useState(false);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { installPromptOpen, setInstallPromptOpen, canInstallMobile, handleHeroInstallClick } =
     usePwaInstall();
@@ -133,7 +133,6 @@ export function SocialTab({
     return () => {
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("popstate", handleHash);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -254,14 +253,12 @@ export function SocialTab({
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       try {
         await navigator.clipboard.writeText(`${shareText} ${shareUrl}`);
-        setToastNotice("Enlace copiado al portapapeles");
-        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = setTimeout(() => setToastNotice(null), 3000);
+        showToast("Enlace copiado al portapapeles", 3500);
       } catch {
         /* ignore */
       }
     }
-  }, []);
+  }, [showToast]);
 
   const isPeaks = currentMode === "peaks";
   const isExp = !isPeaks && experiencesMode;
@@ -639,11 +636,6 @@ export function SocialTab({
         manualOpen={installPromptOpen}
         onManualClose={() => setInstallPromptOpen(false)}
       />
-      {toastNotice && (
-        <div className="toast" role="status">
-          {toastNotice}
-        </div>
-      )}
     </main>
   );
 }

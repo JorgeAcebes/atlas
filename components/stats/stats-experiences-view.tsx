@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { YearMonthTimelineResult } from "@/lib/stats-calculations";
 import { StatsTimeline } from "./stats-timeline";
 
@@ -47,50 +47,6 @@ export function StatsExperiencesView({
 }: StatsExperiencesViewProps) {
   return (
     <>
-      <div className="stats-kpi-grid">
-        <div className="stats-kpi-card">
-          <div className="stats-kpi-header">
-            <span className="stats-kpi-label">Experiencias Registradas</span>
-            <svg
-              className="stats-kpi-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ width: 16, height: 16 }}
-            >
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="6" />
-              <circle cx="12" cy="12" r="2" />
-            </svg>
-          </div>
-          <div className="stats-kpi-value">
-            {expMetrics.completedCount} <small>/ {expMetrics.totalCount}</small>
-          </div>
-          <span className="stats-kpi-sub">{expMetrics.pct}% completado</span>
-          <div className="stats-kpi-progress">
-            <div
-              className="stats-kpi-progress-bar stats-progress-bar-fill--experience"
-              style={{ width: `${expMetrics.pct}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="stats-kpi-card">
-          <div className="stats-kpi-header">
-            <span className="stats-kpi-label">Por Vivir</span>
-            <Sparkles size={16} className="stats-kpi-icon" />
-          </div>
-          <div className="stats-kpi-value">
-            {Math.max(0, expMetrics.totalCount - expMetrics.completedCount)}{" "}
-            <small>experiencias</small>
-          </div>
-          <span className="stats-kpi-sub">Retos y aventuras por descubrir</span>
-        </div>
-      </div>
-
       <div className="stats-gallery-btn-wrap">
         <button type="button" className="stats-open-gallery-action-btn" onClick={onOpenGallery}>
           Ver galería

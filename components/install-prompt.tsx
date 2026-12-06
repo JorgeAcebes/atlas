@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useScrollLock } from "@/lib/scroll-lock";
 import { INSTALL_PROMPT_MAX_WIDTH, canDisplayInstallPrompt } from "@/lib/device-utils";
 
 // Key for localStorage
@@ -103,8 +102,6 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
-  useScrollLock(showPrompt);
-
   useEffect(() => {
     if (!isActive && showPrompt) {
       clearCloseTimer();
@@ -174,16 +171,6 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
         (window as any).__atlasInstallPrompt = pEvent;
       }
       setDeferredPrompt(pEvent);
-      if (
-        isActive &&
-        !manualOpen &&
-        !isDismissed() &&
-        !isStandalone() &&
-        canDisplayInstallPrompt() &&
-        isMobile()
-      ) {
-        setShowPrompt(true);
-      }
     };
 
     const handlePromptReady = () => {
@@ -191,16 +178,6 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
       if (p) {
         setDeferredPrompt(p);
         setShowManualAndroidSteps(false);
-        if (
-          isActive &&
-          !manualOpen &&
-          !isDismissed() &&
-          !isStandalone() &&
-          canDisplayInstallPrompt() &&
-          isMobile()
-        ) {
-          setShowPrompt(true);
-        }
       }
     };
 
@@ -248,25 +225,9 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
     // Check if iOS
     if (isIOS()) {
       setIsApple(true);
-      if (!isStandalone() && !isDismissed() && canDisplayInstallPrompt()) {
-        setShowPrompt(true);
-      }
     }
 
-    // If prompt already captured
-    if (
-      existingPrompt &&
-      !manualOpen &&
-      !isDismissed() &&
-      !isStandalone() &&
-      canDisplayInstallPrompt() &&
-      isMobile()
-    ) {
-      setShowPrompt(true);
-    }
-
-    // Also show after a short delay for browsers that support PWA
-    // but might not fire beforeinstallprompt immediately
+    // Delay automatic popup on both iOS and Android (~2.5s) so the map loads unobstructed
     const timer = setTimeout(() => {
       if (!isStandalone() && canDisplayInstallPrompt() && isMobile() && !isDismissed()) {
         if (isIOS()) {
@@ -280,7 +241,7 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
           }
         }
       }
-    }, 1500);
+    }, 2500);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handler);
@@ -343,7 +304,6 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.setItem("pwa_dismissed_session", "true");
     }
-    clearInstallPrompt();
     if (dontShowAgain && !isManual) {
       localStorage.setItem(DISMISS_KEY, "true");
     }
@@ -353,7 +313,7 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
       setClosing(false);
       setShowManualAndroidSteps(false);
       onManualCloseRef.current?.();
-    }, 280);
+    }, 260);
   }, [dontShowAgain, isManual, clearCloseTimer]);
 
   useEffect(() => {
@@ -372,96 +332,96 @@ export function InstallPrompt({ manualOpen, onManualClose, isActive = true }: In
   return (
     <div
       className={`install-prompt-overlay${closing ? " install-prompt-overlay--closing" : ""}`}
-      onClick={handleClose}
       onWheel={(e) => e.stopPropagation()}
       role="presentation"
     >
       <div
         className={`install-prompt-dialog${closing ? " install-prompt-dialog--closing" : ""}`}
         role="dialog"
-        aria-modal="true"
+        aria-modal="false"
         aria-label="Instalar aplicación Atlas"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button */}
-        <button
-          className="install-prompt-close"
-          onClick={handleClose}
-          aria-label="Cerrar"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+        <div className="install-prompt-top">
+          <div className="install-prompt-icon">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.png"
+              alt="Atlas"
+              width={32}
+              height={32}
+              style={{ display: "block" }}
+            />
+          </div>
 
-        {/* App icon */}
-        <div className="install-prompt-icon">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/icon-192.png"
-            alt="Atlas"
-            width={48}
-            height={48}
-            style={{ display: "block" }}
-          />
+          <div className="install-prompt-copy">
+            <h3 className="install-prompt-title">Atlas</h3>
+            {isApple ? (
+              <p className="install-prompt-subtitle">
+                Pulsa{" "}
+                <span className="install-prompt-share-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+                    <polyline points="16 6 12 2 8 6"/>
+                    <line x1="12" y1="2" x2="12" y2="15"/>
+                  </svg>
+                </span>{" "}
+                <strong>Compartir</strong> y elige <strong>&quot;Añadir a pantalla de inicio&quot;</strong>.
+              </p>
+            ) : showManualAndroidSteps ? (
+              <p className="install-prompt-subtitle">
+                La aplicación ya está instalada o lista para usar en tu pantalla de inicio.
+              </p>
+            ) : (
+              <p className="install-prompt-subtitle">
+                Instala la app para abrirla más rápido a pantalla completa.
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="install-prompt-close"
+            onClick={handleClose}
+            aria-label="Cerrar"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
         </div>
 
-        {/* Title */}
-        <h3 className="install-prompt-title">Atlas</h3>
-        <p className="install-prompt-subtitle">
-          {isApple
-            ? "Añade esta app a tu pantalla de inicio para una mejor experiencia."
-            : "¿Quieres instalar la app en tu dispositivo para acceder más rápido y disfrutar de una experiencia completa?"
-          }
-        </p>
+        <div className="install-prompt-footer">
+          {!isManual && (
+            <label className="install-prompt-dismiss">
+              <input
+                type="checkbox"
+                checked={dontShowAgain}
+                onChange={(e) => setDontShowAgain(e.target.checked)}
+              />
+              No volver a mostrar
+            </label>
+          )}
 
-        {/* Install / Instructions */}
-        {isApple ? (
-          <div className="install-prompt-ios-steps">
-            <p>
-              Pulsa el botón{" "}
-              <span className="install-prompt-share-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
-                  <polyline points="16 6 12 2 8 6"/>
-                  <line x1="12" y1="2" x2="12" y2="15"/>
-                </svg>
-              </span>{" "}
-              <strong>Compartir</strong> y luego <strong>&quot;Añadir a pantalla de inicio&quot;</strong>.
-            </p>
-          </div>
-        ) : showManualAndroidSteps ? (
-          <div className="install-prompt-ios-steps">
-            <p>
-              La aplicación ya está instalada o lista para usar en tu pantalla de inicio.
-            </p>
-          </div>
-        ) : (
-          <button
-            className="button button--green button--wide install-prompt-btn"
-            onClick={handleInstall}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            Instalar aplicación
-          </button>
-        )}
-
-        {/* Don't show again checkbox only for automatic prompt */}
-        {!isManual && (
-          <label className="install-prompt-dismiss">
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-            />
-            No volver a mostrar
-          </label>
-        )}
+          {isApple || showManualAndroidSteps ? (
+            <button
+              type="button"
+              className="button button--quiet install-prompt-btn"
+              onClick={handleClose}
+            >
+              Entendido
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button--green install-prompt-btn"
+              onClick={handleInstall}
+            >
+              Instalar
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

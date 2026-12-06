@@ -23,16 +23,16 @@ describe("PWA Install Prompt & Topbar Download Button", () => {
     expect(installPromptFile).toContain("manualOpen?: boolean");
     expect(installPromptFile).toContain("onManualClose?: () => void");
 
-    // Scroll lock integration
-    expect(installPromptFile).toContain("useScrollLock(showPrompt)");
+    // Non-blocking floating card (does not lock background scroll)
+    expect(installPromptFile).toContain('aria-modal="false"');
 
     // Module-level beforeinstallprompt preservation
     expect(installPromptFile).toContain("globalDeferredPrompt");
     expect(installPromptFile).toContain('window.addEventListener("beforeinstallprompt"');
 
-    // Friendly prompt subtitle
+    // Concise floating prompt subtitle
     expect(installPromptFile).toContain(
-      "¿Quieres instalar la app en tu dispositivo para acceder más rápido y disfrutar de una experiencia completa?"
+      "Instala la app para abrirla más rápido a pantalla completa."
     );
 
     // Fallback steps for Android without direct prompt
@@ -156,7 +156,7 @@ describe("PWA Install Prompt & Topbar Download Button", () => {
     const installPromptFile = readFile("components/install-prompt.tsx");
     expect(installPromptFile).toContain("canDisplayInstallPrompt()");
     // Every auto-open & manual-open path and resize handler must respect the viewport guard
-    expect(installPromptFile.match(/canDisplayInstallPrompt\(\)/g)?.length).toBeGreaterThanOrEqual(7);
+    expect(installPromptFile.match(/canDisplayInstallPrompt\(\)/g)?.length).toBeGreaterThanOrEqual(4);
     expect(installPromptFile).toContain('window.addEventListener("resize", handleViewportChange)');
 
     const modalsCss = readFile("styles/modals.css");

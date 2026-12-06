@@ -31,8 +31,9 @@ import {
   safeCloseTooltip,
 } from "./maps/map-lifecycle";
 import { MapSearchControl, type SearchItem } from "./map-search";
+import { LocationSearch } from "./location-search";
 import { SweepOverlay } from "./sweep-overlay";
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
@@ -345,6 +346,15 @@ export const WorldMap = memo(function WorldMap({
     []
   );
   const [geo, setGeo] = useState<FeatureCollection | null>(() => getCachedWorldGeo());
+  const [bannerSearchOpen, setBannerSearchOpen] = useState(false);
+  const [bannerQuery, setBannerQuery] = useState("");
+
+  useEffect(() => {
+    if (!selectingLocation) {
+      setBannerSearchOpen(false);
+      setBannerQuery("");
+    }
+  }, [selectingLocation]);
   const [searchedId, setSearchedId] = useState<string | null>(null);
   const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scanFrameRef = useRef<number | null>(null);
@@ -752,7 +762,8 @@ export const WorldMap = memo(function WorldMap({
               width: "100%",
               display: "flex",
               justifyContent: "center",
-              marginTop: 16,
+              marginTop: 12,
+              padding: "0 12px",
             }}
           >
             <div
@@ -763,77 +774,88 @@ export const WorldMap = memo(function WorldMap({
                   L.DomEvent.disableScrollPropagation(el);
                 }
               }}
+              onClick={() => {
+                if (!bannerSearchOpen) setBannerSearchOpen(true);
+              }}
               style={{
                 position: "relative",
                 pointerEvents: "auto",
-                background: "var(--pine)",
-                color: "#fff",
-                padding: "12px 42px 12px 20px",
-                borderRadius: 16,
-                boxShadow: "0 4px 14px rgba(0,0,0,0.2)",
+                background: "var(--paper, #ffffff)",
+                color: "var(--ink, #18342d)",
+                border: "1px solid var(--line, #dce4da)",
+                padding: bannerSearchOpen ? "8px 10px" : "10px 14px",
+                borderRadius: 12,
+                boxShadow: "0 8px 24px rgba(0,0,0,0.16)",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
+                justifyContent: "space-between",
+                gap: 10,
                 fontWeight: 500,
-                fontSize: "0.9rem",
+                fontSize: "13px",
                 maxWidth: 420,
-                width: "90%",
-                textAlign: "center",
+                width: "100%",
+                cursor: bannerSearchOpen ? "default" : "pointer",
               }}
             >
-              <span style={{ display: "inline", lineHeight: 1.4, fontSize: "14px" }}>
-                Haz clic en el mapa para situar la experiencia o busca el lugar aquí
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    width: 16,
-                    height: 16,
-                    display: "inline-block",
-                    verticalAlign: "text-bottom",
-                    marginLeft: 4,
-                    opacity: 0.85,
-                  }}
-                >
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-              </span>
+              {bannerSearchOpen ? (
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <LocationSearch
+                    autoFocus
+                    value={bannerQuery}
+                    onChange={setBannerQuery}
+                    onSelect={(lat, lng, name) => {
+                      setBannerSearchOpen(false);
+                      setBannerQuery("");
+                      onMapClick?.(lat, lng, name);
+                    }}
+                    placeholder="Buscar ciudad, parque, lugar..."
+                  />
+                </div>
+              ) : (
+                <span style={{ display: "inline", lineHeight: 1.4, fontSize: "13px", textAlign: "left" }}>
+                  Haz clic en el mapa para situar la experiencia o busca el lugar aquí
+                  <Search
+                    size={14}
+                    strokeWidth={2.2}
+                    aria-hidden="true"
+                    style={{
+                      display: "inline-block",
+                      verticalAlign: "text-bottom",
+                      marginLeft: 5,
+                      color: "var(--pine)",
+                    }}
+                  />
+                </span>
+              )}
               <button
                 type="button"
                 className="selecting-location-cancel-btn"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onCancelSelectingLocation?.();
+                  if (bannerSearchOpen) {
+                    setBannerSearchOpen(false);
+                    setBannerQuery("");
+                  } else {
+                    onCancelSelectingLocation?.();
+                  }
                 }}
-                title="Cancelar selección (Esc)"
+                title={bannerSearchOpen ? "Volver" : "Cancelar selección (Esc)"}
                 aria-label="Cancelar"
                 style={{
-                  position: "absolute",
-                  right: 12,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  background: "rgba(255,255,255,0.18)",
+                  background: "transparent",
                   border: "none",
-                  borderRadius: "50%",
                   width: 24,
                   height: 24,
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  color: "#fff",
+                  color: "var(--muted)",
                   cursor: "pointer",
                   padding: 0,
-                  transition: "background 0.15s",
+                  flexShrink: 0,
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.32)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
               >
-                <X size={14} strokeWidth={2.5} />
+                <X size={16} strokeWidth={2.2} />
               </button>
             </div>
           </div>

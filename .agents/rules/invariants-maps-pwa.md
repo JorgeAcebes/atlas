@@ -65,7 +65,7 @@ description: Invariantes críticas de mapas Leaflet, renderizado vectorial Canva
    - Enlazar prioritariamente `512x512` y `1024x1024` en `<head>` y manifiestos (`display: "standalone"`, `display_override: ["standalone", "window-controls-overlay"]`, `start_url: "/"`, `scope: "/"`), más metaetiquetas `mobile-web-app-capable="yes"`, `application-name="Atlas"` y redirección preventiva desde `atlas-log.vercel.app`.
 3. **Ciclo de Vida de Instalación (`components/install-prompt.tsx`, `hooks/use-pwa-install.ts`)**:
    - El icono en `InstallPrompt` se renderiza estrictamente con `/icon-192.png` (prohibidos SVGs con `url(#id)` por fallo en subrutas cliente).
-   - Al cerrar (`handleClose`), invoca `clearInstallPrompt()` y guarda `pwa_dismissed_session = "true"` en `sessionStorage`.
+   - Al cerrar (`handleClose`), guarda `pwa_dismissed_session = "true"` en `sessionStorage` sin destruir el evento diferido (`clearInstallPrompt()`), para permitir reintentar la instalación desde el botón del Hero; `clearInstallPrompt()` se invoca únicamente al aceptar o completar la instalación (`handleInstall` / `handleAppInstalled`).
    - Tras instalar (`appinstalled` / `atlas-app-installed`), persiste `pwa_app_installed = "true"` en `localStorage` y oculta el botón de descarga mostrando estadísticas (`!canInstallMobile || targetProfile || isPwa`). Comprueba `navigator.getInstalledRelatedApps()` y nunca muestra instrucciones de tres puntos si ya está instalada.
 
 ---

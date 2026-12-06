@@ -20,7 +20,13 @@ interface UseCustomExperiencesOptions {
   setNotice: (msg: string) => void;
   setSaving: (saving: boolean) => void;
   setConfirmConfig: React.Dispatch<
-    React.SetStateAction<{ isOpen: boolean; message: string; onConfirm: () => void } | null>
+    React.SetStateAction<{
+      isOpen: boolean;
+      message: string;
+      confirmText?: string;
+      cancelText?: string;
+      onConfirm: () => void;
+    } | null>
   >;
 }
 
