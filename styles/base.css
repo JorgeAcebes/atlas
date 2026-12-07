@@ -381,3 +381,78 @@ main.mode-experiences {
   min-height: 100vh;
 }
 
+
+/* ── Atlas Loader (Brújula & Luz en la cumbre) ── */
+.profile-loading-page {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.atlas-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: var(--ink);
+  text-align: center;
+}
+
+.atlas-loader--page {
+  min-height: calc(100dvh - 72px);
+  padding: 2rem 1.25rem;
+}
+
+.atlas-loader--section {
+  min-height: 240px;
+  padding: 3rem 1.25rem;
+}
+
+.atlas-loader-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.atlas-loader-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+.atlas-loader-label--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  letter-spacing: 0.03em;
+}
+
+@keyframes atlasCompassNeedle {
+  0% { transform: rotate(-38deg); }
+  35% { transform: rotate(22deg); }
+  65% { transform: rotate(-10deg); }
+  85% { transform: rotate(4deg); }
+  100% { transform: rotate(-38deg); }
+}
+
+.atlas-loader-compass-needle {
+  transform-origin: 32px 32px;
+  animation: atlasCompassNeedle 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes atlasPeakSheen {
+  0% { transform: translateX(-68px); }
+  55%, 100% { transform: translateX(88px); }
+}
+
+.atlas-loader-sheen-beam {
+  animation: atlasPeakSheen 2.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-loader-compass-needle,
+  .atlas-loader-sheen-beam {
+    animation: none;
+  }
+}

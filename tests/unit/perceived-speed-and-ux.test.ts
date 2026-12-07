@@ -53,26 +53,24 @@ describe("Corrección de scroll en Social/Ranking y precarga en reposo", () => {
     expect(prompt).toContain('aria-modal="false"');
   });
 
-  it("Ranking precarga avatares en segundo plano y renderiza esqueletos inmediatos", () => {
+  it("Ranking precarga avatares en segundo plano y usa AtlasLoader al cargar", () => {
     const hook = readFile("hooks/use-ranking-data.ts");
     const table = readFile("components/ranking/ranking-table.tsx");
-    const css = readFile("components/ranking.css");
     expect(hook).toContain("prefetchRankingInBackground");
     expect(hook).toContain("preloadImages");
-    expect(table).toContain("ranking-skeleton-row");
-    expect(css).toContain(".ranking-skeleton-row");
+    expect(table).toContain("AtlasLoader");
   });
 });
 
 describe("Percepción instantánea de fotos en el feed y Service Worker v14", () => {
-  it("FeedTab implementa radar anticipado de 1400px, auto-paginación de 900px, esqueletos y precarga filtrada", () => {
+  it("FeedTab implementa radar anticipado de 1400px, auto-paginación de 900px, AtlasLoader y precarga filtrada", () => {
     const feed = readFile("components/feed-tab.tsx");
     const fetcher = readFile("lib/feed-fetcher.ts");
     expect(feed).toContain("prefetchFeedInBackground");
     expect(feed).toContain("IntersectionObserver");
     expect(feed).toContain("1400");
     expect(feed).toContain("900");
-    expect(feed).toContain("feed-skeleton-card");
+    expect(feed).toContain("AtlasLoader");
     expect(fetcher).toContain("preloadSet");
   });
 

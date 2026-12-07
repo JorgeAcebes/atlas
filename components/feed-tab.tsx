@@ -10,6 +10,7 @@ import { preloadImages } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { useAuth } from "./auth-context";
 import { FeedItemCard } from "./feed/feed-item-card";
+import { AtlasLoader } from "./shared/atlas-loader";
 
 export { compareFeedRecords, areFeedItemsConnected };
 
@@ -373,20 +374,7 @@ export function FeedTab({
   return (
     <div className="feed-container">
       {loading ? (
-        <div className="feed-skeleton-list" aria-busy="true" aria-label="Cargando novedades">
-          {[0, 1, 2, 3].map((idx) => (
-            <div key={idx} className="feed-card feed-skeleton-card">
-              <div className="feed-card-header">
-                <div className="feed-skeleton-avatar photo-shimmer" />
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div className="feed-skeleton-line feed-skeleton-line--title photo-shimmer" />
-                  <div className="feed-skeleton-line feed-skeleton-line--sub photo-shimmer" />
-                </div>
-              </div>
-              <div className="feed-skeleton-media photo-shimmer" />
-            </div>
-          ))}
-        </div>
+        <AtlasLoader label="Cargando novedades…" />
       ) : visibleFeedItems.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
           {searchQuery.trim() ? (
