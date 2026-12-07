@@ -39,27 +39,46 @@ if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
 }
 
-function WorldVerticalBoundsGuard({ isCompactMobile }: { isCompactMobile: boolean }) {
+function WorldVerticalBoundsGuard() {
   const map = useMap();
 
   useEffect(() => {
-    const syncMinZoom = () => {
-      const containerHeight = map.getSize().y;
-      if (containerHeight <= 0) return;
-      const verticalFloorZoom = Math.ceil(Math.log2(containerHeight / 256) * 4) / 4;
-      const nextMinZoom = isCompactMobile ? Math.max(0.75, verticalFloorZoom) : 2;
-      map.setMinZoom(nextMinZoom);
-      if (map.getZoom() < nextMinZoom) {
-        map.setZoom(nextMinZoom, { animate: false });
+    const SOUTH_LIMIT_LAT = -60;
+    const NORTH_LIMIT_LAT = 85;
+
+    const syncBounds = () => {
+      const H = map.getSize().y;
+      if (H <= 0) return;
+      const z = map.getZoom();
+      const southY = map.project([SOUTH_LIMIT_LAT, 0], z).y;
+      const northY = map.project([NORTH_LIMIT_LAT, 0], z).y;
+
+      if (southY - northY >= H) {
+        map.setMaxBounds([
+          [SOUTH_LIMIT_LAT, -180],
+          [NORTH_LIMIT_LAT, 180],
+        ]);
+      } else {
+        const maxCenterY = Math.max(1, southY - H / 2);
+        const worldCenterX = map.project([0, 0], z).x;
+        const pinnedCenterLat = map.unproject(L.point(worldCenterX, maxCenterY), z).lat;
+        const pinnedBounds: L.LatLngBoundsExpression = [
+          [pinnedCenterLat, -180],
+          [pinnedCenterLat, 180],
+        ];
+        map.setMaxBounds(pinnedBounds);
+        map.panInsideBounds(pinnedBounds, { animate: false });
       }
     };
 
-    syncMinZoom();
-    map.on("resize", syncMinZoom);
+    syncBounds();
+    map.on("zoomend", syncBounds);
+    map.on("resize", syncBounds);
     return () => {
-      map.off("resize", syncMinZoom);
+      map.off("zoomend", syncBounds);
+      map.off("resize", syncBounds);
     };
-  }, [map, isCompactMobile]);
+  }, [map]);
 
   return null;
 }
@@ -722,15 +741,15 @@ export const WorldMap = memo(function WorldMap({
       inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
       easeLinearity={inertiaOptions.easeLinearity}
       bounceAtZoomLimits={false}
-      minZoom={isCompactMobile ? 0.75 : 2}
+      minZoom={isCompactMobile ? 0.5 : 2}
       maxZoom={12}
       maxBounds={[
-        [-85, -180],
+        [-60, -180],
         [85, 180],
       ]}
       maxBoundsViscosity={1.0}
     >
-      <WorldVerticalBoundsGuard isCompactMobile={isCompactMobile} />
+      <WorldVerticalBoundsGuard />
       <FitWorld isActive={isActive} />
       <MapInvalidator panelOpen={panelOpen} isActive={isActive} />
       <MapActiveSynchronizer isActive={isActive} />

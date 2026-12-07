@@ -99,10 +99,10 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     expect(readFile("app/layout.tsx")).not.toContain("atlas-splash-pending");
   });
 
-  it("10. WorldMap clamps vertical bounds to Antarctica and adapts minZoom on mobile", () => {
+  it("10. WorldMap supports full-world mobile zoom-out (minZoom 0.5) pinned above Antarctica (-60°)", () => {
     const world = readFile("components/world-map.tsx");
-    expect(world).toContain("minZoom={isCompactMobile ? 0.75 : 2}");
-    expect(world).toContain("[-85, -180]");
+    expect(world).toContain("minZoom={isCompactMobile ? 0.5 : 2}");
+    expect(world).toContain("[-60, -180]");
     expect(world).toContain("WorldVerticalBoundsGuard");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");

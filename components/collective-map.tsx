@@ -753,7 +753,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             bounceAtZoomLimits={false}
             minZoom={isPeaks ? 5 : 2}
             maxZoom={isPeaks ? 10 : 12}
-            maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : [[-85, -180], [85, 180]]}
+            maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : [[-60, -180], [85, 180]]}
             maxBoundsViscosity={isPeaks ? 0.5 : 1.0}
           >
             <MapZoomListener onInteractionStart={clearHoverState} />
