@@ -43,7 +43,7 @@ function WorldVerticalBoundsGuard() {
   const map = useMap();
 
   useEffect(() => {
-    const SOUTH_LIMIT_LAT = -60;
+    const SOUTH_LIMIT_LAT = -85;
     const NORTH_LIMIT_LAT = 85;
 
     const syncBounds = () => {
@@ -71,12 +71,40 @@ function WorldVerticalBoundsGuard() {
       }
     };
 
+    const clampDragOffsetLimit = () => {
+      const dragging = map.dragging as unknown as { _offsetLimit?: L.Bounds | null };
+      const limit = dragging?._offsetLimit;
+      if (!limit?.min || !limit?.max) return;
+
+      const { x: W, y: H } = map.getSize();
+      const z = map.getZoom();
+      const southY = map.project([SOUTH_LIMIT_LAT, 0], z).y;
+      const northY = map.project([NORTH_LIMIT_LAT, 0], z).y;
+      const worldWidth = map.project([0, 180], z).x - map.project([0, -180], z).x;
+
+      const southContainerY = map.latLngToContainerPoint([SOUTH_LIMIT_LAT, 0]).y;
+      const strictMinY = Math.min(0, H - southContainerY);
+      limit.min.y = Math.max(limit.min.y, strictMinY);
+
+      if (southY - northY < H) {
+        limit.min.y = 0;
+        limit.max.y = 0;
+      }
+
+      if (worldWidth <= W) {
+        limit.min.x = 0;
+        limit.max.x = 0;
+      }
+    };
+
     syncBounds();
     map.on("zoomend", syncBounds);
     map.on("resize", syncBounds);
+    map.on("dragstart", clampDragOffsetLimit);
     return () => {
       map.off("zoomend", syncBounds);
       map.off("resize", syncBounds);
+      map.off("dragstart", clampDragOffsetLimit);
     };
   }, [map]);
 
@@ -744,7 +772,7 @@ export const WorldMap = memo(function WorldMap({
       minZoom={isCompactMobile ? 0.5 : 2}
       maxZoom={12}
       maxBounds={[
-        [-60, -180],
+        [-85, -180],
         [85, 180],
       ]}
       maxBoundsViscosity={1.0}

@@ -165,7 +165,7 @@ describe("Fluidez de mapas, hover SVG aislado, zoom mundial y TopoJSON", () => {
 
     expect(world).toContain("<HoverHighlightBridge");
     expect(spain).toContain("<HoverHighlightBridge");
-    expect(world).toContain("[-60, -180]");
+    expect(world).toContain("[-85, -180]");
     expect(bounds).toContain("Math.floor(fittedZoom) + 1");
   });
 
