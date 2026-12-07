@@ -3,6 +3,23 @@
 export const ATLAS_PHOTOS_CACHE_NAME = "atlas-photos-v14";
 
 const preloadedImageUrls = new Set<string>();
+const decodedImageUrls = new Set<string>();
+const retainedImages = new Map<string, HTMLImageElement>();
+const MAX_RETAINED_IMAGES = 40;
+
+function retainDecodedImage(url: string, img: HTMLImageElement): void {
+  decodedImageUrls.add(url);
+  if (retainedImages.has(url)) return;
+  if (retainedImages.size >= MAX_RETAINED_IMAGES) {
+    const oldestKey = retainedImages.keys().next().value;
+    if (oldestKey) retainedImages.delete(oldestKey);
+  }
+  retainedImages.set(url, img);
+}
+
+export function isImagePreloaded(url: string): boolean {
+  return Boolean(url && decodedImageUrls.has(url));
+}
 
 export interface PreloadImagesOptions {
   maxConcurrent?: number;
@@ -23,8 +40,12 @@ export function preloadImage(url: string): Promise<void> {
     img.decoding = "async";
     img.onload = () => {
       if (typeof img.decode === "function") {
-        img.decode().catch(() => {}).finally(resolve);
+        img.decode().catch(() => {}).finally(() => {
+          retainDecodedImage(url, img);
+          resolve();
+        });
       } else {
+        retainDecodedImage(url, img);
         resolve();
       }
     };

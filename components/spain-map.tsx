@@ -367,15 +367,6 @@ export const SpainMap = memo(function SpainMap({
 
       const pathLayer = layer as L.Path;
       layerRefs.current.set(peak.code, pathLayer);
-      const isDone = completedRef.current.has(peak.code);
-      const isWishlist = wishlistRef.current.has(peak.code);
-      const statusClass = isDone ? "tooltip-done" : isWishlist ? "tooltip-wishlist" : "tooltip-todo";
-
-      pathLayer.bindTooltip(`${peak.province}: ${peak.name}`, {
-        sticky: true,
-        className: `summit-tooltip ${statusClass}`,
-      });
-      pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("click", () => {
         if (hoverTimeoutRef.current) {
@@ -386,6 +377,21 @@ export const SpainMap = memo(function SpainMap({
         safeCloseTooltip(pathLayer);
         onInformationRef.current(peak);
       });
+
+      const isTouchOnly =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+      if (isTouchOnly) return;
+
+      const isDone = completedRef.current.has(peak.code);
+      const isWishlist = wishlistRef.current.has(peak.code);
+      const statusClass = isDone ? "tooltip-done" : isWishlist ? "tooltip-wishlist" : "tooltip-todo";
+
+      pathLayer.bindTooltip(`${peak.province}: ${peak.name}`, {
+        sticky: true,
+        className: `summit-tooltip ${statusClass}`,
+      });
+      pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("mouseover", (e: L.LeafletMouseEvent) => {
         const map = (pathLayer as any)._map;
@@ -463,7 +469,10 @@ export const SpainMap = memo(function SpainMap({
     [getDiffStyleRef]
   );
 
+  const prevGeoStyleRef = useRef(geoStyle);
   useEffect(() => {
+    if (prevGeoStyleRef.current === geoStyle) return;
+    prevGeoStyleRef.current = geoStyle;
     layerRefs.current.forEach((layer) => {
       const f = (layer as any).feature;
       if (f) {

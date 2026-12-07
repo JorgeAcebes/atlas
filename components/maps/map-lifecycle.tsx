@@ -152,14 +152,22 @@ export function MapTileWakeup({ isActive }: { isActive?: boolean }) {
     const ensureTiles = (allowRedrawWhenLoadedZero: boolean) => {
       const container = map.getContainer();
       if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
+      if (
+        (map.dragging && (map.dragging as any).moving?.()) ||
+        (map as any)._animatingZoom ||
+        (map.touchZoom as any)?._zooming
+      ) {
+        return;
+      }
+
+      const tilePane = map.getPane("tilePane");
+      const { total, loaded } = revealCompletedTiles(tilePane);
+      if (loaded > 0) return;
 
       map.invalidateSize({ animate: false, pan: false });
 
       const tileLayer = findTileLayer(map);
       if (!tileLayer) return;
-
-      const tilePane = map.getPane("tilePane");
-      const { total, loaded } = revealCompletedTiles(tilePane);
 
       if (total === 0 || (allowRedrawWhenLoadedZero && loaded === 0)) {
         tileLayer.redraw();
@@ -285,10 +293,35 @@ export function MapZoomListener({
   onViewportChange?: (zoom: number, bounds: L.LatLngBounds) => void;
 }) {
   const rafRef = useRef<number | null>(null);
+  const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onInteractionStartRef = useRef(onInteractionStart);
   onInteractionStartRef.current = onInteractionStart;
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
+
+  const scheduleStoragePersist = (zoom: number, center: L.LatLng) => {
+    if (
+      !storageKey ||
+      !Number.isFinite(zoom) ||
+      !Number.isFinite(center?.lat) ||
+      !Number.isFinite(center?.lng)
+    ) {
+      return;
+    }
+    const isSpainValid =
+      storageKey !== "mapState_spain" ||
+      (center.lat >= 26 && center.lat <= 45 && center.lng >= -20 && center.lng <= 6);
+    if (!isSpainValid) return;
+    if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
+    storageTimerRef.current = setTimeout(() => {
+      storageTimerRef.current = null;
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({ zoom, center }));
+      } catch {
+        /* ignore */
+      }
+    }, 250);
+  };
 
   const map = useMapEvents({
     zoomstart: () => {
@@ -321,18 +354,7 @@ export function MapZoomListener({
       if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
       const zoom = map.getZoom();
       const center = map.getCenter();
-      if (storageKey && Number.isFinite(zoom) && Number.isFinite(center?.lat) && Number.isFinite(center?.lng)) {
-        const isSpainValid =
-          storageKey !== "mapState_spain" ||
-          (center.lat >= 26 && center.lat <= 45 && center.lng >= -20 && center.lng <= 6);
-        if (isSpainValid) {
-          try {
-            sessionStorage.setItem(storageKey, JSON.stringify({ zoom, center }));
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      scheduleStoragePersist(zoom, center);
       const rounded = Math.max(0, Math.round(zoom || 0)).toString();
       if (container.getAttribute("data-zoom") !== rounded) {
         container.setAttribute("data-zoom", rounded);
@@ -347,18 +369,7 @@ export function MapZoomListener({
       if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
       const zoom = map.getZoom();
       const center = map.getCenter();
-      if (storageKey && Number.isFinite(zoom) && Number.isFinite(center?.lat) && Number.isFinite(center?.lng)) {
-        const isSpainValid =
-          storageKey !== "mapState_spain" ||
-          (center.lat >= 26 && center.lat <= 45 && center.lng >= -20 && center.lng <= 6);
-        if (isSpainValid) {
-          try {
-            sessionStorage.setItem(storageKey, JSON.stringify({ zoom, center }));
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      scheduleStoragePersist(zoom, center);
       if (onViewportChangeRef.current && Number.isFinite(zoom)) {
         onViewportChangeRef.current(zoom, map.getBounds());
       }
@@ -385,6 +396,7 @@ export function MapZoomListener({
     return () => {
       container.removeEventListener("wheel", handlePassiveWheel);
       if (wheelTimer) clearTimeout(wheelTimer);
+      if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
       (map as any)._isWheeling = false;
       container.classList.remove("is-wheeling");
       if (rafRef.current !== null) {
@@ -418,6 +430,12 @@ export function HoverHighlightBridge({
   const map = useMap();
 
   useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches
+    ) {
+      return;
+    }
     const svgRenderer = L.svg({ padding: 0.25 });
     const layer = L.geoJSON(undefined, {
       interactive: false,

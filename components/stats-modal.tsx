@@ -367,7 +367,16 @@ export function StatsModal({
 
     const alreadyFetchedForUser = fetchedFallbackForUserRef.current === effectiveUserId;
     const needPhotos = !alreadyFetchedForUser && propPhotos === undefined && photos.length === 0;
-    const needExps = !alreadyFetchedForUser && propExperiences === undefined && experienceRecords.length === 0;
+    const isMissingExpDates =
+      !isTargetOther &&
+      Boolean(session?.user?.id) &&
+      experienceRecords.length > 0 &&
+      experienceRecords.some(
+        (r) => !r.is_wishlist && r.achieved_on === undefined && r.created_at === undefined
+      );
+    const needExps =
+      isMissingExpDates ||
+      (!alreadyFetchedForUser && propExperiences === undefined && experienceRecords.length === 0);
     const needCustomExps = !alreadyFetchedForUser && propCustomExperiences === undefined && customExperiences.length === 0;
     const needCustomCats = !alreadyFetchedForUser && propCustomCategories === undefined && customCategories.length === 0;
     const needHiddenItems = !alreadyFetchedForUser && propHiddenItems === undefined && hiddenItems.length === 0;
@@ -414,7 +423,19 @@ export function StatsModal({
     ]).then(([photosRes, expRes, customExpRes, customCatRes, hiddenRes, ascentsRes]) => {
       if (cancelled) return;
       if (photosRes?.data) setPhotos(photosRes.data);
-      if (expRes?.data && expRes.data.length > 0) setExperienceRecords(expRes.data);
+      if (expRes?.data && expRes.data.length > 0) {
+        setExperienceRecords(expRes.data);
+        if (!isTargetOther && session?.user?.id) {
+          try {
+            localStorage.setItem(
+              `app_tracker_exp_records_${session.user.id}`,
+              JSON.stringify(expRes.data)
+            );
+          } catch {
+            /* ignore */
+          }
+        }
+      }
       if (customExpRes?.data && customExpRes.data.length > 0) setCustomExperiences(customExpRes.data);
       if (customCatRes?.data && customCatRes.data.length > 0) setCustomCategories(customCatRes.data);
       if (hiddenRes?.data && hiddenRes.data.length > 0) setHiddenItems(hiddenRes.data);
@@ -496,8 +517,13 @@ export function StatsModal({
     [experienceRecords, ascents, customExperiences, customCategories, hiddenItems]
   );
   const { visitsTimeline, peaksTimeline, experiencesTimeline } = useMemo(
-    () => buildAllTimelines(ascents, experienceRecords),
-    [ascents, experienceRecords]
+    () =>
+      buildAllTimelines(ascents, experienceRecords, {
+        customExperiences,
+        customCategories,
+        hiddenItems,
+      }),
+    [ascents, experienceRecords, customExperiences, customCategories, hiddenItems]
   );
 
   const sortedPhotos = useMemo(() => {

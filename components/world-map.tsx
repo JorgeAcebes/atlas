@@ -271,12 +271,13 @@ function ExperienceMarkersLayer({
   });
 
   const syncBounds = useCallback(() => {
+    if (experienceRecords.length <= 25) return;
     try {
       setBounds(map.getBounds());
     } catch {
       /* ignore */
     }
-  }, [map]);
+  }, [map, experienceRecords.length]);
 
   useMapEvents({
     zoomend: syncBounds,
@@ -285,7 +286,7 @@ function ExperienceMarkersLayer({
 
   const visibleRecords = useMemo(() => {
     if (!experiencesMode || !experienceRecords.length) return [];
-    if (!bounds) return experienceRecords;
+    if (experienceRecords.length <= 25 || !bounds) return experienceRecords;
     const padded = bounds.pad(0.25);
     return experienceRecords.filter(
       (r) => typeof r.lat === "number" && typeof r.lng === "number" && padded.contains([r.lat, r.lng])
@@ -557,7 +558,10 @@ export const WorldMap = memo(function WorldMap({
     [completed, wishlist, diffMode, getDiffGeoStyleRef]
   );
 
+  const prevGeoStyleRef = useRef(geoStyle);
   useEffect(() => {
+    if (prevGeoStyleRef.current === geoStyle) return;
+    prevGeoStyleRef.current = geoStyle;
     layerRefs.current.forEach((layer) => {
       const f = (layer as any).feature;
       if (f) {
@@ -573,15 +577,6 @@ export const WorldMap = memo(function WorldMap({
 
       const pathLayer = layer as Path;
       layerRefs.current.set(country.id, pathLayer);
-      const isDone = completedRef.current.has(country.id);
-      const isWishlist = wishlistRef.current.has(country.id);
-      const statusClass = isDone ? "tooltip-done" : isWishlist ? "tooltip-wishlist" : "tooltip-todo";
-
-      pathLayer.bindTooltip(country.name, {
-        sticky: true,
-        className: `summit-tooltip ${statusClass}`,
-      });
-      pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("click", () => {
         if (hoverTimeoutRef.current) {
@@ -593,6 +588,21 @@ export const WorldMap = memo(function WorldMap({
         safeCloseTooltip(pathLayer);
         onInformationRef.current(country);
       });
+
+      const isTouchOnly =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+      if (isTouchOnly) return;
+
+      const isDone = completedRef.current.has(country.id);
+      const isWishlist = wishlistRef.current.has(country.id);
+      const statusClass = isDone ? "tooltip-done" : isWishlist ? "tooltip-wishlist" : "tooltip-todo";
+
+      pathLayer.bindTooltip(country.name, {
+        sticky: true,
+        className: `summit-tooltip ${statusClass}`,
+      });
+      pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("mouseover", (e: L.LeafletMouseEvent) => {
         const map = (pathLayer as any)._map;
@@ -687,7 +697,7 @@ export const WorldMap = memo(function WorldMap({
       inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
       easeLinearity={inertiaOptions.easeLinearity}
       bounceAtZoomLimits={false}
-      minZoom={isCompactMobile ? 1.5 : 2}
+      minZoom={isCompactMobile ? 0.5 : 2}
       maxZoom={12}
       maxBounds={[
         [-60, -180],
@@ -875,8 +885,10 @@ export const WorldMap = memo(function WorldMap({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         crossOrigin="anonymous"
-        minZoom={1}
+        minZoom={0}
+        minNativeZoom={1}
         maxZoom={12}
+        noWrap={true}
         keepBuffer={keepBuffer}
         updateWhenIdle={false}
         updateInterval={50}

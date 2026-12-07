@@ -539,22 +539,84 @@ export function computeExperienceStats(
   };
 }
 
-export function buildAllTimelines(ascents: ReadonlyArray<any>, experienceRecords: ReadonlyArray<any>) {
+export interface BuildTimelinesOptions {
+  customExperiences?: ReadonlyArray<any>;
+  customCategories?: ReadonlyArray<any>;
+  hiddenItems?: ReadonlyArray<{ item_id: string; item_type: string }>;
+}
+
+export function buildAllTimelines(
+  ascents: ReadonlyArray<any>,
+  experienceRecords: ReadonlyArray<any>,
+  options?: BuildTimelinesOptions
+) {
   const countryRecords: any[] = [];
   const peakRecords: any[] = [];
   const expTimelineRecords: any[] = [];
+
+  const hiddenCategoryIds = new Set(
+    (options?.hiddenItems || []).filter((h) => h.item_type === "category").map((h) => h.item_id)
+  );
+  const hiddenExperienceIds = new Set(
+    (options?.hiddenItems || []).filter((h) => h.item_type === "experience").map((h) => h.item_id)
+  );
+  const visibleCustomCatIds = new Set(
+    (options?.customCategories || [])
+      .filter((cat) => !cat.static_id && !hiddenCategoryIds.has(cat.id))
+      .map((cat) => cat.id)
+  );
+
+  const visibleExperienceIds = new Set<string>();
+  const expNameByKey = new Map<string, string>();
+  const hasDefinitionCatalog = Boolean(options);
+
+  if (options) {
+    for (const cat of predefinedCategories) {
+      if (hiddenCategoryIds.has(cat.id)) continue;
+      for (const exp of cat.experiences) {
+        if (hiddenExperienceIds.has(exp.id)) continue;
+        visibleExperienceIds.add(exp.id);
+      }
+    }
+
+    for (const ce of options.customExperiences || []) {
+      if (!ce?.id || hiddenExperienceIds.has(ce.id)) continue;
+      if (ce.static_category_id && hiddenCategoryIds.has(ce.static_category_id)) continue;
+      if (ce.category_id && options.customCategories && !visibleCustomCatIds.has(ce.category_id)) {
+        continue;
+      }
+      visibleExperienceIds.add(ce.id);
+      if (ce.name) {
+        expNameByKey.set(ce.id, ce.name);
+        if (Array.isArray(ce.sub_items)) {
+          for (const sub of ce.sub_items) {
+            if (sub?.id && sub?.name) {
+              expNameByKey.set(`${ce.id}::${sub.id}`, `${ce.name} (${sub.name})`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const resolveExperienceName = (baseId: string, summitId: string) => {
+    const customName = expNameByKey.get(summitId) || expNameByKey.get(baseId);
+    if (customName) return customName;
+    return getLocationInfo(summitId).name;
+  };
 
   for (const a of ascents) {
     if (a.is_wishlist) continue;
 
     if (a.summit_id?.startsWith("exp-") || a.summit_id?.startsWith("custom-")) {
+      if (hasDefinitionCatalog && !visibleExperienceIds.has(a.summit_id)) continue;
       const summitId = a.sub_item_id ? `${a.summit_id}::${a.sub_item_id}` : a.summit_id;
-      const loc = getLocationInfo(summitId);
+      const name = resolveExperienceName(a.summit_id, summitId);
       expTimelineRecords.push({
         groupKey: summitId,
-        item: { name: loc.name },
+        item: { name },
         summitId,
-        sortLabel: loc.name,
+        sortLabel: name,
         achievedOn: a.achieved_on,
         createdAt: a.created_at,
       });
@@ -588,14 +650,15 @@ export function buildAllTimelines(ascents: ReadonlyArray<any>, experienceRecords
   }
 
   for (const r of experienceRecords) {
-    if (r.is_wishlist) continue;
+    if (r.is_wishlist || !r.experience_id) continue;
+    if (hasDefinitionCatalog && !visibleExperienceIds.has(r.experience_id)) continue;
     const summitId = r.sub_item_id ? `${r.experience_id}::${r.sub_item_id}` : r.experience_id;
-    const loc = getLocationInfo(summitId);
+    const name = resolveExperienceName(r.experience_id, summitId);
     expTimelineRecords.push({
       groupKey: summitId,
-      item: { name: loc.name },
+      item: { name },
       summitId,
-      sortLabel: loc.name,
+      sortLabel: name,
       achievedOn: r.achieved_on,
       createdAt: r.created_at,
     });

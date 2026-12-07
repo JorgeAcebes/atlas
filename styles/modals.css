@@ -588,18 +588,18 @@ textarea:focus {
 .install-prompt-icon {
   width: 40px;
   height: 40px;
-  background: var(--paper, #faf8f1);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .mode-experiences .install-prompt-icon {
-  background: #11111b;
-  border-color: #313244;
+  background: transparent;
+  border: none;
 }
 
 .install-prompt-copy {

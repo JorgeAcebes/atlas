@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SummitTracker } from "@/components/summit-tracker";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
+import { MobileSplashOverlay } from "@/components/mobile-splash-overlay";
 import { isStandalone } from "@/components/install-prompt";
 import { resetScrollLock } from "@/lib/scroll-lock";
 import type { SocialTab as SocialTabType } from "@/components/social-tab";
@@ -197,7 +198,12 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
             if (!cancelled) setSocialTabComp(() => Comp);
           })
           .catch(() => {});
-        void import("@/components/feed-tab").then((m) => m.prefetchFeedInBackground?.());
+        void import("@/components/feed-tab").then((m) =>
+          m.prefetchFeedInBackground?.({
+            mode: sharedModeRef.current,
+            experiencesMode: sharedExperiencesRef.current,
+          })
+        );
       }
       if (initialTab !== "ranking") {
         void loadRankingTab()
@@ -221,18 +227,28 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       void import("@/components/profile-settings").catch(() => {});
     };
     if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(warmChunks, { timeout: 1200 });
+      const id = window.requestIdleCallback(warmChunks, { timeout: 600 });
       return () => {
         cancelled = true;
         window.cancelIdleCallback(id);
       };
     }
-    const timer = setTimeout(warmChunks, 900);
+    const timer = setTimeout(warmChunks, 400);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [initialTab]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || activeTab === "social") return;
+    void import("@/components/feed-tab").then((m) =>
+      m.prefetchFeedInBackground?.({
+        mode: sharedMode,
+        experiencesMode: sharedExperiencesMode,
+      })
+    );
+  }, [activeTab, sharedMode, sharedExperiencesMode]);
 
   useEffect(() => {
     if (isPopStateRef.current) return;
@@ -637,6 +653,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <MobileSplashOverlay />
       {/* ── Tab 1: Mapa (SummitTracker) ── */}
       <div
         id="tab-view-map"

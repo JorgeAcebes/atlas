@@ -17,6 +17,8 @@ import {
 let cachedUserAscents: any[] = [];
 let cachedUserExpRecords: any[] = [];
 let cachedUserCustomExp: any[] = [];
+let cachedUserCustomCats: any[] = [];
+let cachedUserHiddenItems: any[] = [];
 let cachedProgressUserId: string | null = null;
 
 function getStoredProgressData<T>(key: string, userId: string): T[] | null {
@@ -83,6 +85,20 @@ export function useSocialConnections({
     if (userId) return getStoredProgressData<any>("custom_exp", userId) || [];
     return [];
   });
+  const [userCustomCats, setUserCustomCats] = useState<any[]>(() => {
+    if (userId && cachedProgressUserId === userId && cachedUserCustomCats.length > 0) {
+      return cachedUserCustomCats;
+    }
+    if (userId) return getStoredProgressData<any>("custom_cat", userId) || [];
+    return [];
+  });
+  const [userHiddenItems, setUserHiddenItems] = useState<any[]>(() => {
+    if (userId && cachedProgressUserId === userId && cachedUserHiddenItems.length > 0) {
+      return cachedUserHiddenItems;
+    }
+    if (userId) return getStoredProgressData<any>("hidden_items", userId) || [];
+    return [];
+  });
 
   useEffect(() => {
     if (!userId) return;
@@ -146,13 +162,12 @@ export function useSocialConnections({
 
     const fetchUserProgress = async () => {
       try {
-        const [ascentsRes, expRes, customRes] = await Promise.all([
+        const [ascentsRes, expRes, customRes, customCatRes, hiddenRes] = await Promise.all([
           supabase!.from("ascents").select("*").eq("user_id", uid),
-          supabase!
-            .from("experience_records")
-            .select("experience_id, sub_item_id, is_wishlist")
-            .eq("user_id", uid),
-          supabase!.from("custom_experiences").select("id, name, sub_items").eq("user_id", uid),
+          supabase!.from("experience_records").select("*").eq("user_id", uid),
+          supabase!.from("custom_experiences").select("*").eq("user_id", uid),
+          supabase!.from("custom_experience_categories").select("*").eq("user_id", uid),
+          supabase!.from("hidden_items").select("*").eq("user_id", uid),
         ]);
 
         if (ignore) return;
@@ -179,6 +194,24 @@ export function useSocialConnections({
           cachedUserCustomExp = customRes.data;
           try {
             localStorage.setItem(`app_tracker_custom_exp_${uid}`, JSON.stringify(customRes.data));
+          } catch {
+            /* ignore */
+          }
+        }
+        if (customCatRes.data) {
+          setUserCustomCats(customCatRes.data);
+          cachedUserCustomCats = customCatRes.data;
+          try {
+            localStorage.setItem(`app_tracker_custom_cat_${uid}`, JSON.stringify(customCatRes.data));
+          } catch {
+            /* ignore */
+          }
+        }
+        if (hiddenRes.data) {
+          setUserHiddenItems(hiddenRes.data);
+          cachedUserHiddenItems = hiddenRes.data;
+          try {
+            localStorage.setItem(`app_tracker_hidden_items_${uid}`, JSON.stringify(hiddenRes.data));
           } catch {
             /* ignore */
           }
@@ -403,6 +436,8 @@ export function useSocialConnections({
     userAscents,
     userExpRecords,
     userCustomExp,
+    userCustomCats,
+    userHiddenItems,
     connect,
     unfollow,
     acceptRequest,

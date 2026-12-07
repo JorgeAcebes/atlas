@@ -211,15 +211,17 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
   });
 
-  it("WorldMap permite zoom-out 1.5 en móvil compacto manteniendo zoom 2 en escritorio y sin franja superior", () => {
+  it("WorldMap permite zoom-out completo (0.5) en móvil compacto manteniendo zoom 2 en escritorio y sin franja superior", () => {
     const world = readFile("components/world-map.tsx");
     const collective = readFile("components/collective-map.tsx");
     const bounds = readFile("lib/leaflet-bounds.ts");
     const mapsCss = readFile("styles/maps.css");
 
-    expect(world).toContain("minZoom={isCompactMobile ? 1.5 : 2}");
+    expect(world).toContain("minZoom={isCompactMobile ? 0.5 : 2}");
     expect(world).toContain("zoomSnap={isCompactMobile ? 0.5 : 1}");
-    expect(world).toContain("minZoom={1}");
+    expect(world).toContain("minZoom={0}");
+    expect(world).toContain("minNativeZoom={1}");
+    expect(world).toContain("noWrap={true}");
     expect(world).toContain("maxBoundsViscosity={1.0}");
     expect(collective).toContain("minZoom={isPeaks ? 5 : 2}");
     expect(collective).toContain("maxBoundsViscosity={isPeaks ? 0.5 : 1.0}");
@@ -400,14 +402,17 @@ describe("Fricción adaptativa móvil, carga fiable de tiles, transición instan
     }
     const desktopOpts = getAdaptiveInertiaOptions();
     expect(desktopOpts.inertia).toBe(true);
-    expect(desktopOpts.inertiaDeceleration).toBeGreaterThanOrEqual(4000);
-    expect(desktopOpts.inertiaMaxSpeed).toBeLessThanOrEqual(750);
+    expect(desktopOpts.inertiaDeceleration).toBeGreaterThanOrEqual(2200);
+    expect(desktopOpts.inertiaDeceleration).toBeLessThanOrEqual(3200);
+    expect(desktopOpts.inertiaMaxSpeed).toBeLessThanOrEqual(1400);
 
     (globalThis as any).window = { innerWidth: 390 };
     const mobileOpts = getAdaptiveInertiaOptions();
     expect(mobileOpts.inertia).toBe(true);
-    expect(mobileOpts.inertiaDeceleration).toBeGreaterThanOrEqual(6000);
-    expect(mobileOpts.inertiaMaxSpeed).toBeLessThanOrEqual(500);
+    expect(mobileOpts.inertiaDeceleration).toBeGreaterThanOrEqual(2800);
+    expect(mobileOpts.inertiaDeceleration).toBeGreaterThan(desktopOpts.inertiaDeceleration);
+    expect(mobileOpts.inertiaMaxSpeed).toBeLessThanOrEqual(1100);
+    expect(mobileOpts.inertiaMaxSpeed).toBeLessThan(desktopOpts.inertiaMaxSpeed);
   });
 
   it("MapTileWakeup recupera tiles sin abortar descargas en curso y TrackerMapSection difiere cambios ocultos", () => {

@@ -78,6 +78,12 @@ export function MobileBottomNav({
     }
   };
 
+  const warmSocialFeed = () => {
+    void import("@/components/feed-tab").then((m) =>
+      m.prefetchFeedInBackground?.({ mode, experiencesMode: isExp })
+    );
+  };
+
   const handleSocialClick = (e: React.MouseEvent) => {
     e.preventDefault();
     if (activeTab === "social" && isMainRoute) {
@@ -126,6 +132,8 @@ export function MobileBottomNav({
         prefetch={true}
         className={`mobile-bottom-nav-item ${activeTab === "social" && isMainRoute ? "mobile-bottom-nav-item--active" : ""}`}
         onClick={handleSocialClick}
+        onTouchStart={warmSocialFeed}
+        onPointerEnter={warmSocialFeed}
         aria-label="Social"
         aria-current={activeTab === "social" && isMainRoute ? "page" : undefined}
       >

@@ -459,15 +459,15 @@ export function getAdaptiveInertiaOptions(): MapInertiaOptions {
   if (typeof window !== "undefined" && isMobileOrTablet()) {
     return {
       inertia: true,
-      inertiaDeceleration: 6500,
-      inertiaMaxSpeed: 420,
-      easeLinearity: 0.28,
+      inertiaDeceleration: 3200,
+      inertiaMaxSpeed: 950,
+      easeLinearity: 0.22,
     };
   }
   return {
     inertia: true,
-    inertiaDeceleration: 4500,
-    inertiaMaxSpeed: 650,
-    easeLinearity: 0.25,
+    inertiaDeceleration: 2600,
+    inertiaMaxSpeed: 1200,
+    easeLinearity: 0.2,
   };
 }

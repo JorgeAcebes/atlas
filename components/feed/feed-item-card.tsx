@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
 import { Share2 } from "lucide-react";
 import { formatDateSafe, formatRecordDateRange } from "@/lib/date-utils";
+import { isImagePreloaded } from "@/lib/image-preloader";
 import { sortPhotosByTime } from "@/lib/image-utils";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { countriesById, peaksById } from "@/lib/progress-utils";
@@ -39,11 +40,11 @@ function ProgressiveFeedImg({
   onClick?: () => void;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => isImagePreloaded(src));
 
   useIsomorphicLayoutEffect(() => {
     const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
+    if (isImagePreloaded(src) || (img && img.complete && img.naturalWidth > 0)) {
       setLoaded(true);
     } else {
       setLoaded(false);

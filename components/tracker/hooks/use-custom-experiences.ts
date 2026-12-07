@@ -4,7 +4,7 @@ import type React from "react";
 import type { Session } from "@supabase/supabase-js";
 import { predefinedCategories } from "@/data/experiences";
 import { supabase } from "@/lib/supabase";
-import type { HiddenItem } from "../types";
+import type { ExperienceRecord, HiddenItem, SelectedItem, SummitPhoto } from "../types";
 
 interface UseCustomExperiencesOptions {
   session: Session | null;
@@ -13,9 +13,17 @@ interface UseCustomExperiencesOptions {
   editingCustomExp: any;
   setEditingCustomExp: React.Dispatch<React.SetStateAction<any>>;
   customExperiences: any[];
+  customCategories: any[];
+  hiddenItems: HiddenItem[];
   setCustomCategories: React.Dispatch<React.SetStateAction<any[]>>;
   setCustomExperiences: React.Dispatch<React.SetStateAction<any[]>>;
   setHiddenItems: React.Dispatch<React.SetStateAction<HiddenItem[]>>;
+  setExperienceRecords: React.Dispatch<React.SetStateAction<ExperienceRecord[]>>;
+  setPhotos: React.Dispatch<React.SetStateAction<SummitPhoto[]>>;
+  listFilter: string;
+  setListFilter: (filter: string) => void;
+  selected: SelectedItem | null;
+  setSelected: (item: SelectedItem | null) => void;
   setExpSelectorOpen: (open: boolean) => void;
   setNotice: (msg: string) => void;
   setSaving: (saving: boolean) => void;
@@ -37,9 +45,17 @@ export function useCustomExperiences({
   editingCustomExp,
   setEditingCustomExp,
   customExperiences,
+  customCategories,
+  hiddenItems,
   setCustomCategories,
   setCustomExperiences,
   setHiddenItems,
+  setExperienceRecords,
+  setPhotos,
+  listFilter,
+  setListFilter,
+  selected,
+  setSelected,
   setExpSelectorOpen,
   setNotice,
   setSaving,
@@ -54,15 +70,45 @@ export function useCustomExperiences({
           : "¿Estás seguro de que quieres eliminar esta experiencia?",
       onConfirm: async () => {
         if (!supabase || !session) return;
-        const { data, error } = await supabase
-          .from("hidden_items")
-          .insert({ user_id: session.user.id, item_id: itemId, item_type: itemType })
-          .select()
-          .single();
-        if (!error && data) {
-          setHiddenItems((prev) => [...prev, data as HiddenItem]);
-        } else if (error) {
-          setNotice(`Error al ocultar: ${error.message}`);
+        const alreadyHidden = hiddenItems.some(
+          (h) => h.item_id === itemId && h.item_type === itemType
+        );
+        if (!alreadyHidden) {
+          const { data, error } = await supabase
+            .from("hidden_items")
+            .insert({ user_id: session.user.id, item_id: itemId, item_type: itemType })
+            .select()
+            .single();
+          if (!error && data) {
+            setHiddenItems((prev) => [...prev, data as HiddenItem]);
+          } else if (error) {
+            setNotice(`Error al ocultar: ${error.message}`);
+            return;
+          }
+        }
+
+        if (itemType === "category") {
+          const catName =
+            predefinedCategories.find((c) => c.id === itemId)?.name ||
+            customCategories.find((c) => c.id === itemId)?.name;
+          if (catName && listFilter === catName) {
+            setListFilter("all");
+          }
+          if (selected) {
+            const staticCat = predefinedCategories.find((c) => c.id === itemId);
+            const belongsToCat =
+              Boolean(staticCat?.experiences.some((e) => e.id === selected.id)) ||
+              customExperiences.some(
+                (ce) =>
+                  ce.id === selected.id &&
+                  (ce.category_id === itemId || ce.static_category_id === itemId)
+              );
+            if (belongsToCat) {
+              setSelected(null);
+            }
+          }
+        } else if (selected && selected.id === itemId) {
+          setSelected(null);
         }
       },
     });
@@ -131,56 +177,17 @@ export function useCustomExperiences({
           : null;
     if (!targetId) return;
 
-    if (predefinedCategories.some((c) => c.id === targetId)) {
-      handleHideItem(targetId, "category");
-      if (editingCustomCategory && editingCustomCategory.id === targetId) {
-        setEditingCustomCategory(null);
-      }
-      return;
+    handleHideItem(targetId, "category");
+    if (editingCustomCategory && editingCustomCategory.id === targetId) {
+      setEditingCustomCategory(null);
     }
-
-    setConfirmConfig({
-      isOpen: true,
-      message: "¿Estás seguro de que quieres eliminar esta categoría y sus experiencias asociadas?",
-      onConfirm: async () => {
-        if (!supabase || !session) return;
-        setSaving(true);
-        const { error } = await supabase
-          .from("custom_experience_categories")
-          .delete()
-          .eq("id", targetId);
-        if (error) {
-          setNotice(error.message);
-        } else {
-          setCustomCategories((prev) => prev.filter((c) => c.id !== targetId));
-          setCustomExperiences((prev) => prev.filter((c) => c.category_id !== targetId));
-          if (editingCustomCategory && editingCustomCategory.id === targetId) {
-            setEditingCustomCategory(null);
-          }
-        }
-        setSaving(false);
-      },
-    });
   }
 
   function handleDeleteCustomExperience(expId: string) {
-    setConfirmConfig({
-      isOpen: true,
-      message:
-        "¿Estás seguro de que quieres eliminar esta experiencia? Se eliminarán también todos los registros asociados.",
-      onConfirm: async () => {
-        if (!supabase || !session) return;
-        setSaving(true);
-        const { error } = await supabase.from("custom_experiences").delete().eq("id", expId);
-        if (error) {
-          setNotice(error.message);
-        } else {
-          setCustomExperiences((prev) => prev.filter((ce) => ce.id !== expId));
-          setEditingCustomExp(null);
-        }
-        setSaving(false);
-      },
-    });
+    handleHideItem(expId, "experience");
+    if (editingCustomExp && editingCustomExp.id === expId) {
+      setEditingCustomExp(null);
+    }
   }
 
   async function handleRestoreHiddenItem(id: string) {
@@ -207,6 +214,7 @@ export function useCustomExperiences({
         if (!supabase || !session) return;
         setSaving(true);
         try {
+          let deletedExpIds: string[] = [];
           if (item.item_type === "category") {
             const staticCat = predefinedCategories.find((c) => c.id === item.item_id);
             const expIds = staticCat ? staticCat.experiences.map((e) => e.id) : [];
@@ -214,22 +222,68 @@ export function useCustomExperiences({
               (c) => c.category_id === item.item_id || c.static_category_id === item.item_id
             );
             expIds.push(...relatedCustom.map((c) => c.id));
+            deletedExpIds = Array.from(new Set(expIds));
 
-            if (expIds.length > 0) {
-              await supabase.from("experience_records").delete().in("experience_id", expIds);
+            if (deletedExpIds.length > 0) {
+              await supabase
+                .from("experience_records")
+                .delete()
+                .in("experience_id", deletedExpIds)
+                .eq("user_id", session.user.id);
             }
             const customExpIds = relatedCustom.map((c) => c.id);
             if (customExpIds.length > 0) {
-              await supabase.from("custom_experiences").delete().in("id", customExpIds);
+              await supabase
+                .from("custom_experiences")
+                .delete()
+                .in("id", customExpIds)
+                .eq("user_id", session.user.id);
             }
-            await supabase.from("custom_experience_categories").delete().eq("id", item.item_id);
+            await supabase
+              .from("custom_experience_categories")
+              .delete()
+              .eq("id", item.item_id)
+              .eq("user_id", session.user.id);
 
             setCustomCategories((prev) => prev.filter((c) => c.id !== item.item_id));
-            setCustomExperiences((prev) => prev.filter((c) => c.category_id !== item.item_id));
+            setCustomExperiences((prev) =>
+              prev.filter(
+                (c) => c.category_id !== item.item_id && c.static_category_id !== item.item_id
+              )
+            );
           } else {
-            await supabase.from("experience_records").delete().eq("experience_id", item.item_id);
-            await supabase.from("custom_experiences").delete().eq("id", item.item_id);
+            deletedExpIds = [item.item_id];
+            await supabase
+              .from("experience_records")
+              .delete()
+              .eq("experience_id", item.item_id)
+              .eq("user_id", session.user.id);
+            await supabase
+              .from("custom_experiences")
+              .delete()
+              .eq("id", item.item_id)
+              .eq("user_id", session.user.id);
             setCustomExperiences((prev) => prev.filter((c) => c.id !== item.item_id));
+          }
+
+          if (deletedExpIds.length > 0) {
+            const deletedExpSet = new Set(deletedExpIds);
+            setExperienceRecords((prev) =>
+              prev.filter((r) => !deletedExpSet.has(r.experience_id))
+            );
+
+            await Promise.all(
+              deletedExpIds.map((expId) =>
+                supabase!
+                  .from("summit_photos")
+                  .delete()
+                  .eq("user_id", session.user.id)
+                  .or(`summit_id.eq.${expId},summit_id.like.${expId}::%`)
+              )
+            );
+            setPhotos((prev) =>
+              prev.filter((p) => !deletedExpSet.has((p.summit_id || "").split("::")[0]))
+            );
           }
 
           await supabase.from("hidden_items").delete().eq("id", item.id);

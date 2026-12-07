@@ -116,6 +116,8 @@ export function SocialTab({
     userAscents,
     userExpRecords,
     userCustomExp,
+    userCustomCats,
+    userHiddenItems,
     connect,
     unfollow,
     acceptRequest,
@@ -294,12 +296,33 @@ export function SocialTab({
     }
 
     if (isExp) {
-      const allPredefined = predefinedCategories.flatMap((cat) => cat.experiences);
-      const allCustom = userCustomExp.map((ce) => ({
-        id: ce.id,
-        name: ce.name,
-        subItems: ce.sub_items,
-      }));
+      const hiddenCategoryIds = new Set(
+        userHiddenItems.filter((h) => h.item_type === "category").map((h) => h.item_id)
+      );
+      const hiddenExperienceIds = new Set(
+        userHiddenItems.filter((h) => h.item_type === "experience").map((h) => h.item_id)
+      );
+      const visibleCustomCatIds = new Set(
+        userCustomCats
+          .filter((cat) => !cat.static_id && !hiddenCategoryIds.has(cat.id))
+          .map((cat) => cat.id)
+      );
+
+      const allPredefined = predefinedCategories
+        .filter((cat) => !hiddenCategoryIds.has(cat.id))
+        .flatMap((cat) => cat.experiences.filter((exp) => !hiddenExperienceIds.has(exp.id)));
+      const allCustom = userCustomExp
+        .filter((ce) => {
+          if (hiddenExperienceIds.has(ce.id)) return false;
+          if (ce.static_category_id && hiddenCategoryIds.has(ce.static_category_id)) return false;
+          if (ce.category_id && !visibleCustomCatIds.has(ce.category_id)) return false;
+          return true;
+        })
+        .map((ce) => ({
+          id: ce.id,
+          name: ce.name,
+          subItems: ce.sub_items,
+        }));
       const allItems = [...allPredefined, ...allCustom];
 
       const completedExpRecords = [
@@ -340,7 +363,7 @@ export function SocialTab({
       activeUnit: "países visitados",
       activeCompletion: Math.round((achieved / total) * 100),
     };
-  }, [isPeaks, isExp, userAscents, userExpRecords, userCustomExp]);
+  }, [isPeaks, isExp, userAscents, userExpRecords, userCustomExp, userCustomCats, userHiddenItems]);
 
   return (
     <main className={isPeaks ? "" : isExp ? "mode-experiences" : "mode-countries"}>
@@ -556,6 +579,8 @@ export function SocialTab({
           ascents={userAscents}
           experienceRecords={userExpRecords}
           customExperiences={userCustomExp}
+          customCategories={userCustomCats}
+          hiddenItems={userHiddenItems}
           initialMode={isExp ? "experiences" : currentMode}
           onModeChange={(mode) => {
             if (mode === "peaks" && enablePeaks) {

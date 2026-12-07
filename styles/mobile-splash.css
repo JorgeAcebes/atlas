@@ -1,0 +1,90 @@
+/* Mobile Launch Splash Overlay ("Ascenso doble", borderless, logo only) */
+
+@media (max-width: 768px) {
+  html.atlas-splash-pending::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 11999;
+    background: #faf8f1;
+    pointer-events: none;
+  }
+
+  html.atlas-splash-pending.atlas-splash-dark::before {
+    background: #11111b;
+  }
+}
+
+.atlas-mobile-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: #faf8f1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  opacity: 1;
+  transition: opacity 260ms ease-out;
+}
+
+.atlas-mobile-splash--dark {
+  background: #11111b;
+}
+
+.atlas-mobile-splash--leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.atlas-mobile-splash__svg {
+  display: block;
+  overflow: visible;
+}
+
+.atlas-mobile-splash__peak-green {
+  transform-origin: 26px 52px;
+  animation: atlasPeakRiseGreen 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.atlas-mobile-splash__peak-purple {
+  transform-origin: 38px 56px;
+  opacity: 0;
+  animation: atlasPeakRisePurple 0.86s 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes atlasPeakRiseGreen {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes atlasPeakRisePurple {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (min-width: 769px), (prefers-reduced-motion: reduce) {
+  .atlas-mobile-splash {
+    display: none !important;
+  }
+}

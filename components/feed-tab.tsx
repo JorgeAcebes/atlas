@@ -50,17 +50,47 @@ function collectFeedItemMediaUrls(items: any[]): string[] {
   return urls;
 }
 
+function collectPriorityFeedMediaUrls(
+  items: any[],
+  mode: "countries" | "peaks" = "countries",
+  experiencesMode = false
+): string[] {
+  const prioritized = filterFeedItems({
+    feedItems: items,
+    enablePeaks: true,
+    enableCountries: true,
+    enableExperiences: true,
+    mode,
+    experiencesMode,
+    searchQuery: "",
+    followingOnly: false,
+    followingUserIdsSet: new Set<string>(),
+  });
+  const priorityUrls = collectFeedItemMediaUrls(prioritized.slice(0, 8));
+  const fallbackUrls = collectFeedItemMediaUrls(items.slice(0, 10));
+  return Array.from(new Set([...priorityUrls, ...fallbackUrls]));
+}
+
 /**
  * Warms global feed cache + initial thumbnails on browser idle before the user visits Social.
  */
-export async function prefetchFeedInBackground(): Promise<void> {
+export async function prefetchFeedInBackground(opts?: {
+  mode?: "countries" | "peaks";
+  experiencesMode?: boolean;
+}): Promise<void> {
   if (typeof window === "undefined" || !supabase || isFetchingFeed) return;
+  const targetMode = opts?.mode ?? "countries";
+  const targetExp = Boolean(opts?.experiencesMode);
   const now = Date.now();
   if (
     globalCachedFeedItems &&
     globalCachedFeedItems.length > 0 &&
     now - globalFeedLastFetched < FEED_CACHE_TTL
   ) {
+    const urls = collectPriorityFeedMediaUrls(globalCachedFeedItems, targetMode, targetExp);
+    if (urls.length > 0) {
+      preloadImages(urls, { maxConcurrent: 3, maxCount: 24, immediate: true });
+    }
     return;
   }
 
@@ -78,7 +108,9 @@ export async function prefetchFeedInBackground(): Promise<void> {
     } catch {
       /* ignore */
     }
-    preloadImages(result.preloadUrls, { maxConcurrent: 3, maxCount: 15 });
+    const priorityUrls = collectPriorityFeedMediaUrls(result.items, targetMode, targetExp);
+    const urlsToWarm = priorityUrls.length > 0 ? priorityUrls : result.preloadUrls;
+    preloadImages(urlsToWarm, { maxConcurrent: 3, maxCount: 24, immediate: true });
     window.dispatchEvent(new CustomEvent(FEED_PREFETCH_EVENT));
   } catch {
     /* ignore background prefetch errors */

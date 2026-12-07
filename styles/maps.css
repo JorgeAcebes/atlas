@@ -160,7 +160,7 @@
 }
 
 .mode-experiences .leaflet-container {
-  background-color: #1a1824;
+  background-color: #aad3df;
 }
 
 /* Evita que aparezca un rectángulo al clicar (focus) en los vectores (países, regiones, cimas) */
@@ -420,8 +420,9 @@
   transform: scale(1.15) !important;
 }
 
-/* Experiences specific zooms: always visible from zoom 1 upwards in experiences mode */
+/* Experiences specific zooms: always visible from zoom 0 upwards in experiences mode */
 .mode-experiences .summit-pin--experience,
+.mode-experiences .map[data-zoom="0"] .summit-pin--experience,
 .mode-experiences .map[data-zoom="1"] .summit-pin--experience,
 .mode-experiences .map[data-zoom="2"] .summit-pin--experience,
 .mode-experiences .map[data-zoom="3"] .summit-pin--experience,
@@ -605,7 +606,8 @@
   }
 }
 
-.mode-countries .map {
+.mode-countries .map,
+.mode-experiences .map {
   border: none;
   background: #aad3df;
 }
@@ -613,6 +615,12 @@
 .mode-countries .map-loading {
   background: linear-gradient(90deg, #e4dee8 25%, #efe8f5 50%, #e4dee8 75%);
   background-size: 400px 100%;
+}
+
+.mode-experiences .map-loading {
+  background: linear-gradient(90deg, #dceef3 25%, #ebf6f9 50%, #dceef3 75%);
+  background-size: 400px 100%;
+  color: #4a5a6a;
 }
 
 .mode-countries .leaflet-popup-content-wrapper {

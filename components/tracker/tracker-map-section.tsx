@@ -112,10 +112,12 @@ export function TrackerMapSection({
 
   const mappedExperienceRecords = useMemo(() => {
     if (!experiencesMode) return EMPTY_EXP_RECORDS;
-    return experienceRecords.map((r) => ({
-      ...r,
-      icon_name: iconNameByExpId.get(r.experience_id) || "telescope",
-    }));
+    return experienceRecords
+      .filter((r) => iconNameByExpId.has(r.experience_id))
+      .map((r) => ({
+        ...r,
+        icon_name: iconNameByExpId.get(r.experience_id) || "telescope",
+      }));
   }, [experiencesMode, experienceRecords, iconNameByExpId]);
 
   const addExperienceHandler =

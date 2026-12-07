@@ -271,11 +271,7 @@ export function TrackerItemList({
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (isCustomCat) {
-                          onDeleteCustomCategory(cat.id);
-                        } else {
-                          onHideItem(cat.id, "category");
-                        }
+                        onHideItem(cat.id, "category");
                       }}
                     >
                       <svg
@@ -583,8 +579,7 @@ export function TrackerItemList({
                     }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (isCustomExp) onDeleteCustomExperience(item.id);
-                      else onHideItem(item.id, "experience");
+                      onHideItem(item.id, "experience");
                     }}
                   >
                     <svg
