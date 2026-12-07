@@ -165,7 +165,7 @@ describe("Fluidez de mapas, hover SVG aislado, zoom mundial y TopoJSON", () => {
 
     expect(world).toContain("<HoverHighlightBridge");
     expect(spain).toContain("<HoverHighlightBridge");
-    expect(world).toContain("[-60, -180]");
+    expect(world).toContain("[-85, -180]");
     expect(bounds).toContain("Math.floor(fittedZoom) + 1");
   });
 
@@ -215,8 +215,8 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     const bounds = readFile("lib/leaflet-bounds.ts");
     const mapsCss = readFile("styles/maps.css");
 
-    expect(world).toContain("minZoom={isCompactMobile ? 0.5 : 2}");
-    expect(world).toContain("zoomSnap={isCompactMobile ? 0.5 : 1}");
+    expect(world).toContain("minZoom={isCompactMobile ? 0.75 : 2}");
+    expect(world).toContain("zoomSnap={isCompactMobile ? 0.25 : 1}");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");
     expect(world).toContain("noWrap={true}");

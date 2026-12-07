@@ -39,6 +39,31 @@ if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
 }
 
+function WorldVerticalBoundsGuard({ isCompactMobile }: { isCompactMobile: boolean }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const syncMinZoom = () => {
+      const containerHeight = map.getSize().y;
+      if (containerHeight <= 0) return;
+      const verticalFloorZoom = Math.ceil(Math.log2(containerHeight / 256) * 4) / 4;
+      const nextMinZoom = isCompactMobile ? Math.max(0.75, verticalFloorZoom) : 2;
+      map.setMinZoom(nextMinZoom);
+      if (map.getZoom() < nextMinZoom) {
+        map.setZoom(nextMinZoom, { animate: false });
+      }
+    };
+
+    syncMinZoom();
+    map.on("resize", syncMinZoom);
+    return () => {
+      map.off("resize", syncMinZoom);
+    };
+  }, [map, isCompactMobile]);
+
+  return null;
+}
+
 type Props = {
   completed: Set<string>;
   wishlist: Set<string>;
@@ -688,7 +713,7 @@ export const WorldMap = memo(function WorldMap({
       renderer={canvasRenderer}
       preferCanvas={true}
       scrollWheelZoom={true}
-      zoomSnap={isCompactMobile ? 0.5 : 1}
+      zoomSnap={isCompactMobile ? 0.25 : 1}
       zoomDelta={isCompactMobile ? 0.5 : 1}
       wheelPxPerZoomLevel={60}
       wheelDebounceTime={25}
@@ -697,14 +722,15 @@ export const WorldMap = memo(function WorldMap({
       inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
       easeLinearity={inertiaOptions.easeLinearity}
       bounceAtZoomLimits={false}
-      minZoom={isCompactMobile ? 0.5 : 2}
+      minZoom={isCompactMobile ? 0.75 : 2}
       maxZoom={12}
       maxBounds={[
-        [-60, -180],
-        [83, 180],
+        [-85, -180],
+        [85, 180],
       ]}
       maxBoundsViscosity={1.0}
     >
+      <WorldVerticalBoundsGuard isCompactMobile={isCompactMobile} />
       <FitWorld isActive={isActive} />
       <MapInvalidator panelOpen={panelOpen} isActive={isActive} />
       <MapActiveSynchronizer isActive={isActive} />
