@@ -158,12 +158,12 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
                   // A later result may have interrupted this flight. Its moveend event
                   // still arrives, but it must not start an additional scan.
                   if (searchRequestRef.current !== requestId) return;
-                  // Damos margen para que las teselas del mapa terminen de cargar visualmente
+                  // Breve margen de un frame tras moveend para que el canvas quede asentado
                   setTimeout(() => {
                     if (searchRequestRef.current === requestId) {
                       onSelect(item);
                     }
-                  }, 800);
+                  }, 100);
                 };
                 if (item.bounds) {
                   map.once("moveend", notifyArrival);

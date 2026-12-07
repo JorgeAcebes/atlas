@@ -448,7 +448,7 @@ export const WorldMap = memo(function WorldMap({
       setSearchedId(item.id);
       scanTimerRef.current = setTimeout(() => {
         setSearchedId((current) => (current === item.id ? null : current));
-      }, 1800);
+      }, 1000);
     });
   }, []);
 
