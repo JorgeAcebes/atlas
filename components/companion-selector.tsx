@@ -5,6 +5,7 @@ import { useAuth } from "./auth-context";
 import { CompanionProfile, getMutualFollowers } from "@/lib/companions";
 import { Users, UserPlus, X, Check, Clock, Search } from "lucide-react";
 import { useScrollLock } from "@/lib/scroll-lock";
+import { ConfirmModal } from "./confirm-modal";
 
 interface CompanionSelectorProps {
   mode: "peaks" | "countries" | "experience";
@@ -26,6 +27,7 @@ export function CompanionSelector({
   const [tempSelected, setTempSelected] = useState<CompanionProfile[]>([]);
   const [search, setSearch] = useState("");
   const [mounted, setMounted] = useState(false);
+  const [pendingRemoveCompanion, setPendingRemoveCompanion] = useState<CompanionProfile | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -234,7 +236,7 @@ export function CompanionSelector({
 
                 <button
                   type="button"
-                  onClick={() => handleRemoveChip(comp.id)}
+                  onClick={() => setPendingRemoveCompanion(comp)}
                   title="Quitar compañero"
                   aria-label={`Quitar @${comp.username}`}
                   style={{
@@ -628,6 +630,24 @@ export function CompanionSelector({
         </div>,
         document.body
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(pendingRemoveCompanion)}
+        message={
+          pendingRemoveCompanion
+            ? `¿Quitar a @${pendingRemoveCompanion.username} de este registro?`
+            : ""
+        }
+        confirmText="Quitar"
+        cancelText="Cancelar"
+        onCancel={() => setPendingRemoveCompanion(null)}
+        onConfirm={() => {
+          if (pendingRemoveCompanion) {
+            handleRemoveChip(pendingRemoveCompanion.id);
+          }
+          setPendingRemoveCompanion(null);
+        }}
+      />
     </div>
   );
 }

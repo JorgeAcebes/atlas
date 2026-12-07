@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { countries } from "@/data/countries";
 import { getIconComponent } from "@/components/icons";
 import { LocationSearch } from "@/components/location-search";
 import { CompanionSelector } from "@/components/companion-selector";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { getLinkPlaceholders } from "@/lib/link-utils";
 import { precompressPhotoFile } from "@/lib/image-utils";
 import type { CompanionProfile } from "@/lib/companions";
@@ -111,6 +112,42 @@ export function RecordFormModal({
   const [link2, setLink2] = useState(initialDraft.link2);
   const [linkName2, setLinkName2] = useState(initialDraft.linkName2);
   const [showSecondLink, setShowSecondLink] = useState(initialDraft.showSecondLink);
+  const [swapOffset, setSwapOffset] = useState(0);
+  const [swapFlipCount, setSwapFlipCount] = useState(0);
+  const linkRow1Ref = useRef<HTMLDivElement | null>(null);
+  const linkRow2Ref = useRef<HTMLDivElement | null>(null);
+  const swapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingPhotoRemoval, setPendingPhotoRemoval] = useState<
+    | { kind: "existing"; id: string }
+    | { kind: "local"; index: number }
+    | { kind: "gallery"; id: string }
+    | null
+  >(null);
+  const [pendingLinkRemoval, setPendingLinkRemoval] = useState<1 | 2 | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (swapTimerRef.current) clearTimeout(swapTimerRef.current);
+    };
+  }, []);
+
+  const handleSwapLinks = () => {
+    if (swapOffset !== 0 || !linkRow1Ref.current || !linkRow2Ref.current) return;
+    const dy =
+      linkRow2Ref.current.getBoundingClientRect().top -
+      linkRow1Ref.current.getBoundingClientRect().top;
+    if (!dy) return;
+    setSwapOffset(dy);
+    setSwapFlipCount((c) => c + 1);
+    swapTimerRef.current = setTimeout(() => {
+      setLink(link2);
+      setLinkName(linkName2);
+      setLink2(link);
+      setLinkName2(linkName);
+      setSwapOffset(0);
+      swapTimerRef.current = null;
+    }, 260);
+  };
   const [locationName, setLocationName] = useState(initialDraft.locationName);
   const [selectedLatLng, setSelectedLatLng] = useState(initialDraft.selectedLatLng);
   const [selectedCompanions, setSelectedCompanions] = useState<CompanionProfile[]>(
@@ -619,7 +656,7 @@ export function RecordFormModal({
                 />
                 <button
                   type="button"
-                  onClick={() => setDeletedRecordPhotoIds((prev) => [...prev, photo.id])}
+                  onClick={() => setPendingPhotoRemoval({ kind: "existing", id: photo.id })}
                   title="Quitar foto del registro"
                   style={{
                     position: "absolute",
@@ -661,7 +698,7 @@ export function RecordFormModal({
                 )}
                 <button
                   type="button"
-                  onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                  onClick={() => setPendingPhotoRemoval({ kind: "local", index: i })}
                   title="Quitar imagen"
                   style={{
                     position: "absolute",
@@ -701,7 +738,7 @@ export function RecordFormModal({
                 />
                 <button
                   type="button"
-                  onClick={() => onRemoveGalleryPhoto(p.id)}
+                  onClick={() => setPendingPhotoRemoval({ kind: "gallery", id: p.id })}
                   title="Quitar imagen"
                   style={{
                     position: "absolute",
@@ -768,134 +805,161 @@ export function RecordFormModal({
           />
         </label>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: "12px",
-            marginBottom:
-              Boolean(linkName.trim()) && !showSecondLink && !link2 && !linkName2 ? 8 : 16,
-          }}
-        >
-          <label className="field-label">
-            Enlace
-            <input
-              type="url"
-              placeholder="https://..."
-              value={link}
-              onChange={(e) => {
-                const v = e.target.value;
-                setLink(v);
-                if (!v) {
-                  setLinkName("");
-                  setLink2("");
-                  setLinkName2("");
-                  setShowSecondLink(false);
-                }
-              }}
-            />
-          </label>
-          <label className="field-label" style={{ opacity: !link ? 0.5 : 1 }}>
-            Texto del enlace
-            <input
-              type="text"
-              placeholder={linkPlaceholders.link1}
-              value={linkName}
-              onChange={(e) => {
-                const v = e.target.value;
-                setLinkName(v);
-                if (!v && !link2 && !linkName2) setShowSecondLink(false);
-              }}
-              disabled={!link}
-              title={!link ? "Añade un enlace primero" : ""}
-            />
-          </label>
-        </div>
+        {(() => {
+          const isSecondVisible = showSecondLink || Boolean(link2 || linkName2);
+          const isSwapping = swapOffset !== 0;
+          return (
+            <div className="record-links-group">
+              <div className="record-links-header">
+                <span>{isSecondVisible ? "Enlaces" : "Enlace"}</span>
+              </div>
 
-        {Boolean(linkName.trim()) && !showSecondLink && !link2 && !linkName2 && (
-          <div style={{ marginTop: -4, marginBottom: 16 }}>
-            <button
-              type="button"
-              onClick={() => setShowSecondLink(true)}
-              style={{
-                background: "none",
-                border: "none",
-                padding: "2px 0",
-                fontSize: "13px",
-                color: "var(--pine, #234e52)",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontWeight: 500,
-                opacity: 0.85,
-              }}
-            >
-              <span style={{ fontSize: "14px", fontWeight: 600 }}>+</span>
-              <span style={{ textDecoration: "underline", textUnderlineOffset: 2 }}>
-                Añadir un segundo enlace
-              </span>
-            </button>
-          </div>
-        )}
+              <div className="record-links-stack">
+                <div
+                  ref={linkRow1Ref}
+                  className={`record-link-row${isSwapping ? " record-link-row--swapping" : ""}`}
+                  style={{
+                    transform: isSwapping ? `translateY(${swapOffset}px)` : "translateY(0)",
+                    transition: isSwapping
+                      ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease"
+                      : "none",
+                  }}
+                >
+                  <div className="record-link-fields">
+                    <input
+                      type="url"
+                      placeholder="https://..."
+                      aria-label="URL del primer enlace"
+                      value={link}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setLink(v);
+                        if (!v) {
+                          setLinkName("");
+                          if (!link2 && !linkName2) {
+                            setShowSecondLink(false);
+                          }
+                        }
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder={linkPlaceholders.link1}
+                      aria-label="Texto del primer enlace"
+                      value={linkName}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setLinkName(v);
+                        if (!v && !link2 && !linkName2) setShowSecondLink(false);
+                      }}
+                      disabled={!link}
+                      style={{ opacity: !link ? 0.5 : 1 }}
+                      title={!link ? "Añade un enlace primero" : ""}
+                    />
+                  </div>
+                  {(isSecondVisible || Boolean(link || linkName)) && (
+                    <button
+                      type="button"
+                      className="record-link-remove-btn"
+                      onClick={() => setPendingLinkRemoval(1)}
+                      title="Quitar enlace"
+                      aria-label="Quitar primer enlace"
+                    >
+                      <IconClose style={{ width: 12, height: 12 }} />
+                    </button>
+                  )}
+                </div>
 
-        {(showSecondLink || Boolean(link2 || linkName2)) && (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "12px",
-              marginBottom: 16,
-            }}
-          >
-            <label className="field-label">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span>Segundo enlace</span>
+                {isSecondVisible && (
+                  <button
+                    type="button"
+                    className="record-link-swap-btn"
+                    onClick={handleSwapLinks}
+                    disabled={isSwapping}
+                    title="Intercambiar orden de enlaces"
+                    aria-label="Intercambiar orden de enlaces"
+                    style={{
+                      transform: `translate(-50%, -50%) rotate(${swapFlipCount * 180}deg)`,
+                    }}
+                  >
+                    ⇅
+                  </button>
+                )}
+
+                {isSecondVisible && (
+                  <div
+                    ref={linkRow2Ref}
+                    className={`record-link-row${isSwapping ? " record-link-row--swapping" : ""}`}
+                    style={{
+                      transform: isSwapping ? `translateY(${-swapOffset}px)` : "translateY(0)",
+                      transition: isSwapping
+                        ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease"
+                        : "none",
+                    }}
+                  >
+                    <div className="record-link-fields">
+                      <input
+                        type="url"
+                        placeholder="https://..."
+                        aria-label="URL del segundo enlace"
+                        value={link2}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setLink2(v);
+                          if (!v) setLinkName2("");
+                        }}
+                      />
+                      <input
+                        type="text"
+                        placeholder={linkPlaceholders.link2}
+                        aria-label="Texto del segundo enlace"
+                        value={linkName2}
+                        onChange={(e) => setLinkName2(e.target.value)}
+                        disabled={!link2}
+                        style={{ opacity: !link2 ? 0.5 : 1 }}
+                        title={!link2 ? "Añade un enlace primero" : ""}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="record-link-remove-btn"
+                      onClick={() => setPendingLinkRemoval(2)}
+                      title="Quitar enlace"
+                      aria-label="Quitar segundo enlace"
+                    >
+                      <IconClose style={{ width: 12, height: 12 }} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {Boolean(linkName.trim()) && !isSecondVisible && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setLink2("");
-                    setLinkName2("");
-                    setShowSecondLink(false);
-                  }}
+                  onClick={() => setShowSecondLink(true)}
                   style={{
                     background: "none",
                     border: "none",
-                    padding: 0,
-                    fontSize: "11px",
-                    color: "var(--danger, #a34f3d)",
+                    padding: "4px 0 0",
+                    fontSize: "13px",
+                    color: "var(--pine, #234e52)",
                     cursor: "pointer",
-                    fontWeight: 400,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontWeight: 500,
+                    opacity: 0.85,
                   }}
-                  title="Quitar segundo enlace"
                 >
-                  Quitar
+                  <span style={{ fontSize: "14px", fontWeight: 600 }}>+</span>
+                  <span style={{ textDecoration: "underline", textUnderlineOffset: 2 }}>
+                    Añadir otro enlace
+                  </span>
                 </button>
-              </div>
-              <input
-                type="url"
-                placeholder="https://..."
-                value={link2}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setLink2(v);
-                  if (!v) setLinkName2("");
-                }}
-              />
-            </label>
-            <label className="field-label" style={{ opacity: !link2 ? 0.5 : 1 }}>
-              Texto del segundo enlace
-              <input
-                type="text"
-                placeholder={linkPlaceholders.link2}
-                value={linkName2}
-                onChange={(e) => setLinkName2(e.target.value)}
-                disabled={!link2}
-                title={!link2 ? "Añade un enlace primero" : ""}
-              />
-            </label>
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
 
         <button
           type="button"
@@ -920,6 +984,51 @@ export function RecordFormModal({
           </button>
         )}
       </section>
+
+      <ConfirmModal
+        isOpen={Boolean(pendingPhotoRemoval)}
+        message="¿Seguro que quieres quitar esta foto del registro?"
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onCancel={() => setPendingPhotoRemoval(null)}
+        onConfirm={() => {
+          if (pendingPhotoRemoval?.kind === "existing") {
+            setDeletedRecordPhotoIds((prev) => [...prev, pendingPhotoRemoval.id]);
+          } else if (pendingPhotoRemoval?.kind === "local") {
+            setFiles((prev) => prev.filter((_, idx) => idx !== pendingPhotoRemoval.index));
+          } else if (pendingPhotoRemoval?.kind === "gallery") {
+            onRemoveGalleryPhoto(pendingPhotoRemoval.id);
+          }
+          setPendingPhotoRemoval(null);
+        }}
+      />
+
+      <ConfirmModal
+        isOpen={pendingLinkRemoval !== null}
+        message="¿Seguro que quieres quitar este enlace?"
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onCancel={() => setPendingLinkRemoval(null)}
+        onConfirm={() => {
+          if (pendingLinkRemoval === 1) {
+            if (showSecondLink || link2 || linkName2) {
+              setLink(link2);
+              setLinkName(linkName2);
+              setLink2("");
+              setLinkName2("");
+              setShowSecondLink(false);
+            } else {
+              setLink("");
+              setLinkName("");
+            }
+          } else if (pendingLinkRemoval === 2) {
+            setLink2("");
+            setLinkName2("");
+            setShowSecondLink(false);
+          }
+          setPendingLinkRemoval(null);
+        }}
+      />
     </div>
   );
 }
