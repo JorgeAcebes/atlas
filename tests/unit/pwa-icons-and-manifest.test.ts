@@ -18,22 +18,17 @@ describe("PWA Manifest, Icons, and Standalone Configuration", () => {
       expect(manifest.scope).toBe("/");
     });
 
-    it("should declare both 'any' and 'maskable' icons for 192, 512, and 1024 sizes", () => {
+    it("should declare 'any' transparent icons for 192, 512, and 1024 sizes without 'maskable' entries (prevents Android/MIUI squircle splash border)", () => {
       const anyIcons = manifest.icons.filter((i: any) => i.purpose === "any");
       const maskableIcons = manifest.icons.filter((i: any) => i.purpose === "maskable");
 
       expect(anyIcons.length).toBeGreaterThanOrEqual(3);
-      expect(maskableIcons.length).toBeGreaterThanOrEqual(3);
+      expect(maskableIcons.length).toBe(0);
 
       const anySizes = anyIcons.map((i: any) => i.sizes);
       expect(anySizes).toContain("192x192");
       expect(anySizes).toContain("512x512");
       expect(anySizes).toContain("1024x1024");
-
-      const maskableSizes = maskableIcons.map((i: any) => i.sizes);
-      expect(maskableSizes).toContain("192x192");
-      expect(maskableSizes).toContain("512x512");
-      expect(maskableSizes).toContain("1024x1024");
     });
 
     it("every icon declared in manifest.json must exist in public directory with non-zero size", () => {

@@ -59,7 +59,7 @@ description: Invariantes críticas de mapas Leaflet, renderizado vectorial Canva
 
 1. **Logo Transparente y Tamaños**:
    - `app/icon.svg`, `public/icon-192.svg`, `public/icon-512.svg` y `public/icon-1024.svg` no incluyen `<rect>` de fondo (transparencia obligatoria); `app/icon.svg` usa `viewBox="0 0 56 56"` sin `scale(0.7)`.
-   - Iconos raster PWA (`icon-192.png`, `icon-512.png`, `icon-1024.png`, `apple-touch-icon.png`) y maskable (`icon-maskable-*.png`) calibrados con `ratio = 0.375` en `scripts/generate-icons.js`, con fondo sólido en maskable y `apple-touch-icon.png`.
+   - Iconos raster PWA (`icon-192.png`, `icon-512.png`, `icon-1024.png`, `apple-touch-icon.png`) y maskable (`icon-maskable-*.png`) calibrados con `ratio = 0.375` en `scripts/generate-icons.js`, con fondo sólido en maskable y `apple-touch-icon.png`. `public/manifest.json` declara estrictamente iconos transparentes `"purpose": "any"` (`192`, `512`, `1024`) sin `"purpose": "maskable"` para evitar el contorno squircle de Android/MIUI en la pantalla de carga.
 2. **Splash Screen Nítido y Prevención de Barra Fuera de Ámbito**:
    - En `app/layout.tsx`, `/favicon.ico` **JAMÁS** debe declarar `sizes: "any"`; debe usar `sizes: "16x16 32x32 48x48"`.
    - Enlazar prioritariamente `512x512` y `1024x1024` en `<head>` y manifiestos (`display: "standalone"`, `display_override: ["standalone", "window-controls-overlay"]`, `start_url: "/"`, `scope: "/"`), más metaetiquetas `mobile-web-app-capable="yes"`, `application-name="Atlas"` y redirección preventiva desde `atlas-log.vercel.app`.

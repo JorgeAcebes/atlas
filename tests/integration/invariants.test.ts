@@ -984,7 +984,8 @@ describe("Project Critical Invariants (No Regressions)", () => {
       expect(manifest.display).toBe("standalone");
       expect(manifest.display_override).toContain("standalone");
       expect(manifest.display_override).toContain("window-controls-overlay");
-      expect(manifest.icons.some((i: any) => i.sizes === "1024x1024" && i.purpose === "maskable")).toBe(true);
+      expect(manifest.icons.some((i: any) => i.sizes === "1024x1024" && i.purpose === "any")).toBe(true);
+      expect(manifest.icons.some((i: any) => i.purpose === "maskable")).toBe(false);
 
       // 4. sw.js must precache 1024px icons and maskable icons
       const swContent = fs.readFileSync(path.join(rootDir, "public/sw.js"), "utf-8");

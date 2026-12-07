@@ -4,7 +4,6 @@ import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SummitTracker } from "@/components/summit-tracker";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
-import { MobileSplashOverlay } from "@/components/mobile-splash-overlay";
 import { isStandalone } from "@/components/install-prompt";
 import { resetScrollLock } from "@/lib/scroll-lock";
 import type { SocialTab as SocialTabType } from "@/components/social-tab";
@@ -653,7 +652,6 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <MobileSplashOverlay />
       {/* ── Tab 1: Mapa (SummitTracker) ── */}
       <div
         id="tab-view-map"

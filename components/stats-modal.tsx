@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { X } from "lucide-react";
 import { peaks } from "@/data/peaks";
@@ -21,6 +21,9 @@ import "./stats-modal.css";
 
 export type StatsMode = "peaks" | "countries" | "experiences";
 export { getLocationInfo, getCountryForAscent, getPeakForAscent };
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 type Props = {
   session?: Session | null;
@@ -100,6 +103,13 @@ export function StatsModal({
     return canShowPeaks ? "peaks" : "countries";
   });
   const prevInitialModeRef = useRef(initialMode);
+  const activeModeRef = useRef<StatsMode>(activeMode);
+  activeModeRef.current = activeMode;
+  const scrollPositionsRef = useRef<Record<StatsMode, number>>({
+    peaks: 0,
+    countries: 0,
+    experiences: 0,
+  });
 
   useEffect(() => {
     if (initialMode === prevInitialModeRef.current) return;
@@ -129,6 +139,9 @@ export function StatsModal({
       if (mode === "peaks" && !canShowPeaks) return;
       if (mode === "countries" && !canShowCountries) return;
       if (mode === "experiences" && !canShowExperiences) return;
+      if (overlayRef.current) {
+        scrollPositionsRef.current[activeMode] = overlayRef.current.scrollTop;
+      }
       setActiveMode(mode);
       if (typeof window !== "undefined") {
         try {
@@ -143,6 +156,12 @@ export function StatsModal({
     },
     [activeMode, canShowPeaks, canShowCountries, canShowExperiences, onModeChange]
   );
+
+  useIsomorphicLayoutEffect(() => {
+    const el = overlayRef.current;
+    if (!el) return;
+    el.scrollTop = scrollPositionsRef.current[activeMode] ?? 0;
+  }, [activeMode]);
 
   const handleToggleExperiences = useCallback(() => {
     if (!canShowExperiences) return;
@@ -325,10 +344,17 @@ export function StatsModal({
       }
     };
 
+    const handleScroll = () => {
+      if (galleryOpen || lightboxIndex !== null) return;
+      scrollPositionsRef.current[activeModeRef.current] = el.scrollTop;
+    };
+
+    el.addEventListener("scroll", handleScroll, { passive: true });
     el.addEventListener("touchstart", handleTouchStart, { passive: true });
     el.addEventListener("touchend", handleTouchEnd, { passive: true });
     el.addEventListener("wheel", handleWheel, { passive: true });
     return () => {
+      el.removeEventListener("scroll", handleScroll);
       el.removeEventListener("touchstart", handleTouchStart);
       el.removeEventListener("touchend", handleTouchEnd);
       el.removeEventListener("wheel", handleWheel);

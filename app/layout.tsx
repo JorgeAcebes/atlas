@@ -114,29 +114,6 @@ const BOOTSTRAP_SCRIPT = `
       try { localStorage.setItem('pwa_app_installed', 'true'); } catch(e) {}
     }
 
-    if (
-      typeof document !== 'undefined' &&
-      window.innerWidth <= 768 &&
-      typeof sessionStorage !== 'undefined' &&
-      sessionStorage.getItem('atlas_mobile_splash_seen') !== '1' &&
-      !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-    ) {
-      document.documentElement.classList.add('atlas-splash-pending');
-      try {
-        if (
-          window.location.pathname !== '/picos' &&
-          (window.location.search.indexOf('view=experiences') !== -1 ||
-            window.location.search.indexOf('challenge=experiences') !== -1 ||
-            localStorage.getItem('myExperiencesMode') === 'true')
-        ) {
-          document.documentElement.classList.add('atlas-splash-dark');
-        }
-      } catch(e) {}
-      setTimeout(function() {
-        document.documentElement.classList.remove('atlas-splash-pending', 'atlas-splash-dark');
-      }, 2000);
-    }
-
     if (window.location.hostname === '196-paises.vercel.app' && !isStandalone) {
       window.location.replace('https://atlas-log.vercel.app' + window.location.pathname + window.location.search + window.location.hash);
       return;

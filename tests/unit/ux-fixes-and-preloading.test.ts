@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import fs from "fs";
+import path from "path";
 import { buildAllTimelines } from "@/lib/stats-calculations";
 import { readFile, readAllStyles } from "@/tests/utils/source-reader";
 
@@ -89,21 +91,12 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     expect(styles).toMatch(/\.install-prompt-icon\s*\{[^}]*background:\s*transparent;\s*border:\s*none;/);
   });
 
-  it("9. Mobile launch splash uses borderless 'Ascenso doble' animation without ATLAS wordmark", () => {
-    const splash = readFile("components/mobile-splash-overlay.tsx");
-    const splashCss = readFile("styles/mobile-splash.css");
-    const shell = readFile("components/app-tabs-shell.tsx");
-    const layout = readFile("app/layout.tsx");
-
-    expect(splash).toContain("atlas-mobile-splash__peak-green");
-    expect(splash).toContain("atlas-mobile-splash__peak-purple");
-    expect(splash).not.toContain(">ATLAS<");
-    expect(splash).toContain("atlas_mobile_splash_seen");
-    expect(splash).toContain("prefers-reduced-motion: reduce");
-    expect(splashCss).toContain("atlasPeakRiseGreen");
-    expect(splashCss).toContain("atlasPeakRisePurple");
-    expect(shell).toContain("<MobileSplashOverlay />");
-    expect(layout).toContain("atlas-splash-pending");
+  it("9. Mobile launch splash animation is removed from components, styles, shell, and layout", () => {
+    const rootDir = process.cwd();
+    expect(fs.existsSync(path.join(rootDir, "components/mobile-splash-overlay.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(rootDir, "styles/mobile-splash.css"))).toBe(false);
+    expect(readFile("components/app-tabs-shell.tsx")).not.toContain("MobileSplashOverlay");
+    expect(readFile("app/layout.tsx")).not.toContain("atlas-splash-pending");
   });
 
   it("10. WorldMap supports full-world mobile zoom-out (minZoom 0.5) with crisp scaled tiles", () => {
@@ -112,5 +105,12 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");
     expect(world).toContain("noWrap={true}");
+  });
+
+  it("11. StatsModal isolates scroll position independently per modality (peaks / countries / experiences)", () => {
+    const modal = readFile("components/stats-modal.tsx");
+    expect(modal).toContain("scrollPositionsRef");
+    expect(modal).toContain("el.scrollTop = scrollPositionsRef.current[activeMode] ?? 0");
+    expect(modal).toContain("scrollPositionsRef.current[activeModeRef.current] = el.scrollTop");
   });
 });
