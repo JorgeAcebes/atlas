@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type React from "react";
 import L from "leaflet";
 import { useMap, useMapEvents } from "react-leaflet";
@@ -228,19 +228,72 @@ export function MapActiveSynchronizer({
 }) {
   const map = useMap();
   const prevActiveRef = useRef(isActive);
+  const isActiveRef = useRef(isActive);
+  const isRestoringRef = useRef(false);
+  const lastValidViewRef = useRef<{ center: L.LatLng; zoom: number } | null>(null);
+
+  isActiveRef.current = isActive;
+  if (prevActiveRef.current === false && isActive !== false) {
+    isRestoringRef.current = true;
+  }
+
+  const captureActiveView = useCallback(() => {
+    if (isActiveRef.current === false || isRestoringRef.current) return;
+    const container = map.getContainer();
+    if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    if (
+      !center ||
+      !Number.isFinite(center.lat) ||
+      !Number.isFinite(center.lng) ||
+      !Number.isFinite(zoom)
+    ) {
+      return;
+    }
+    if (kind === "spain") {
+      const validSpain =
+        center.lat >= 26 &&
+        center.lat <= 45 &&
+        center.lng >= -20 &&
+        center.lng <= 6 &&
+        zoom >= 4;
+      if (!validSpain) return;
+    }
+    lastValidViewRef.current = {
+      center: L.latLng(center.lat, center.lng),
+      zoom,
+    };
+  }, [map, kind]);
+
+  useMapEvents({
+    moveend: captureActiveView,
+    zoomend: captureActiveView,
+  });
+
+  useEffect(() => {
+    if (isActive !== false) {
+      captureActiveView();
+    }
+  }, [isActive, captureActiveView]);
 
   useEffect(() => {
     const wasInactive = prevActiveRef.current === false;
     prevActiveRef.current = isActive;
 
-    if (!isActive) return;
+    if (!isActive) {
+      isRestoringRef.current = false;
+      return;
+    }
 
     if (wasInactive) {
+      isRestoringRef.current = true;
       const rafId = requestAnimationFrame(() => {
         const container = map.getContainer();
         if (container && container.clientWidth > 0 && container.clientHeight > 0) {
-          const prevCenter = map.getCenter();
-          const prevZoom = map.getZoom();
+          const snapshot = lastValidViewRef.current;
+          const prevCenter = snapshot ? snapshot.center : map.getCenter();
+          const prevZoom = snapshot ? snapshot.zoom : map.getZoom();
           map.invalidateSize({ animate: false, pan: false });
           if (kind === "spain") {
             const isValidSpainCenter =
@@ -273,10 +326,15 @@ export function MapActiveSynchronizer({
             findTileLayer(map)?.redraw();
           }
         }
+        isRestoringRef.current = false;
+        captureActiveView();
       });
-      return () => cancelAnimationFrame(rafId);
+      return () => {
+        cancelAnimationFrame(rafId);
+        isRestoringRef.current = false;
+      };
     }
-  }, [map, isActive, kind]);
+  }, [map, isActive, kind, captureActiveView]);
 
   return null;
 }

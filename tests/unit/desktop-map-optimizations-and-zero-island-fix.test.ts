@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { isMobileOrTablet } from "@/lib/device-utils";
 import { readFile, readMapSources } from "@/tests/utils/source-reader";
 
@@ -127,6 +127,81 @@ describe("Desktop Map Rendering Optimization & Spain Map 0,0 Zero-Island Prevent
       expect(collectiveMapContent).toContain("updateWhenIdle={false}");
       expect(collectiveMapContent).toContain("scrollWheelZoom={true}");
       expect(collectiveMapContent).toContain("updateWhenZooming={isMobileOrTablet() ? undefined : false}");
+    });
+  });
+
+  describe("Hidden Container Resize Guard & Tab Reactivation Viewport Sync", () => {
+    afterEach(() => {
+      vi.doUnmock("leaflet");
+      delete (globalThis as any).window;
+    });
+
+    it("lib/leaflet-canvas-patch.ts defines patchHiddenResizeGuard to skip invalidateSize on 0x0 hidden containers", () => {
+      const patchContent = readFile("lib/leaflet-canvas-patch.ts");
+      expect(patchContent).toContain("function patchHiddenResizeGuard()");
+      expect(patchContent).toContain("_atlasHiddenResizePatched");
+      expect(patchContent).toContain("container.clientWidth === 0 || container.clientHeight === 0");
+      expect(patchContent).toContain("patchHiddenResizeGuard();");
+    });
+
+    it("patched L.Map.prototype.invalidateSize is a no-op when container has zero width or height and delegates when visible", async () => {
+      (globalThis as any).window = { innerWidth: 390 };
+      vi.resetModules();
+
+      const originalInvalidateSizeSpy = vi.fn(function (this: any) {
+        this._sizeChanged = true;
+        return this;
+      });
+      const mockMapProto: Record<string, any> = {
+        invalidateSize: originalInvalidateSizeSpy,
+      };
+
+      vi.doMock("leaflet", () => ({
+        default: {
+          Map: { prototype: mockMapProto },
+          Canvas: { prototype: { getEvents: () => ({}) } },
+          Polyline: { prototype: { options: {} } },
+        },
+      }));
+
+      const { ensureLeafletCanvasPatched } = await import("@/lib/leaflet-canvas-patch");
+      ensureLeafletCanvasPatched();
+
+      expect(mockMapProto._atlasHiddenResizePatched).toBe(true);
+
+      const missingContainer = { _sizeChanged: false };
+      expect(mockMapProto.invalidateSize.call(missingContainer)).toBe(missingContainer);
+      expect(missingContainer._sizeChanged).toBe(false);
+
+      const hiddenZero = { _sizeChanged: false, _container: { clientWidth: 0, clientHeight: 0 } };
+      expect(mockMapProto.invalidateSize.call(hiddenZero)).toBe(hiddenZero);
+      expect(hiddenZero._sizeChanged).toBe(false);
+
+      const hiddenWidthZero = { _sizeChanged: false, _container: { clientWidth: 0, clientHeight: 500 } };
+      expect(mockMapProto.invalidateSize.call(hiddenWidthZero)).toBe(hiddenWidthZero);
+      expect(hiddenWidthZero._sizeChanged).toBe(false);
+
+      const hiddenHeightZero = { _sizeChanged: false, _container: { clientWidth: 400, clientHeight: 0 } };
+      expect(mockMapProto.invalidateSize.call(hiddenHeightZero)).toBe(hiddenHeightZero);
+      expect(hiddenHeightZero._sizeChanged).toBe(false);
+
+      expect(originalInvalidateSizeSpy).not.toHaveBeenCalled();
+
+      const visibleMap = { _sizeChanged: false, _container: { clientWidth: 400, clientHeight: 400 } };
+      const options = { animate: false, pan: false };
+      mockMapProto.invalidateSize.call(visibleMap, options);
+      expect(originalInvalidateSizeSpy).toHaveBeenCalledTimes(1);
+      expect(originalInvalidateSizeSpy).toHaveBeenCalledWith(options);
+      expect(visibleMap._sizeChanged).toBe(true);
+    });
+
+    it("MapActiveSynchronizer snapshots the last active viewport and restores it on tab reactivation", () => {
+      const lifecycleContent = readFile("components/maps/map-lifecycle.tsx");
+      expect(lifecycleContent).toContain("lastValidViewRef");
+      expect(lifecycleContent).toContain("isRestoringRef");
+      expect(lifecycleContent).toContain("captureActiveView");
+      expect(lifecycleContent).toContain("const prevCenter = snapshot ? snapshot.center : map.getCenter();");
+      expect(lifecycleContent).toContain("const prevZoom = snapshot ? snapshot.zoom : map.getZoom();");
     });
   });
 });

@@ -414,8 +414,29 @@ function patchGridLayerPinchResilience(): void {
 }
 
 /**
+ * Prevents Leaflet's automatic window resize handler (`_onResize` -> `invalidateSize`)
+ * from panning `_mapPane` and caching `(0, 0)` size while a tab container is hidden (`display: none`).
+ */
+function patchHiddenResizeGuard(): void {
+  const MapProto = (L.Map as any)?.prototype;
+  if (!MapProto || MapProto._atlasHiddenResizePatched) return;
+  MapProto._atlasHiddenResizePatched = true;
+
+  const originalInvalidateSize = MapProto.invalidateSize;
+  if (typeof originalInvalidateSize === "function") {
+    MapProto.invalidateSize = function (options?: any) {
+      const container = this._container as HTMLElement | undefined;
+      if (!container || container.clientWidth === 0 || container.clientHeight === 0) {
+        return this;
+      }
+      return originalInvalidateSize.call(this, options);
+    };
+  }
+}
+
+/**
  * Installs idempotent patches on Leaflet prototypes for smooth zoom/drag rendering,
- * extreme pinch-out resilience, and prevention of scroll-hijacking on map focus.
+ * extreme pinch-out resilience, hidden container resize protection, and prevention of scroll-hijacking on map focus.
  * Never mutates global L.Canvas.prototype.options.padding.
  */
 export function ensureLeafletCanvasPatched(): void {
@@ -429,6 +450,7 @@ export function ensureLeafletCanvasPatched(): void {
   patchKeyboardFocusScroll();
   patchTouchZoomResilience();
   patchGridLayerPinchResilience();
+  patchHiddenResizeGuard();
 }
 
 /**
