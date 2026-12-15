@@ -141,7 +141,8 @@ export function TrackerItemList({
           (t) =>
             normalizeSearch(item.title).includes(t) ||
             (item.label && normalizeSearch(item.label).includes(t)) ||
-            (item.detail && normalizeSearch(item.detail).includes(t))
+            (item.detail && normalizeSearch(item.detail).includes(t)) ||
+            (item.searchExtra && normalizeSearch(item.searchExtra).includes(t))
         );
         if (!matchesText) return false;
       }

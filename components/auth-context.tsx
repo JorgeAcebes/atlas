@@ -279,6 +279,7 @@ export function AuthProvider({
           refreshProfile(initSession);
         } else {
           persistProfileCookie(globalProfile);
+          refreshProfile(initSession);
         }
       } else {
         // If Supabase confirms there is no session, clean up

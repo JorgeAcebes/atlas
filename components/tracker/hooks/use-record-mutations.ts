@@ -4,7 +4,7 @@ import type React from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { datesOverlap, syncMutualTripInvitations } from "@/lib/companions";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, getLocalIsoDate } from "@/lib/date-utils";
 import { sortFilesByCaptureTime, sortPhotosByTime } from "@/lib/image-utils";
 import { deleteStoragePhotos, getPhotoDisplayUrl, uploadPhotoBlob } from "@/lib/photo-client";
 import { useUploadQueue, type QueuedPhotoItem } from "@/components/upload-queue-context";
@@ -131,7 +131,7 @@ export function useRecordMutations({
       return;
     }
 
-    const finalDate = new Date().toISOString().slice(0, 10);
+    const finalDate = getLocalIsoDate();
     const prevSnapshot = ascents;
     setAscents((prev) => [
       {
@@ -255,7 +255,7 @@ export function useRecordMutations({
 
     const finalDate = payload.isDateUnknown
       ? "1900-01-01"
-      : payload.climbDate ?? new Date().toISOString().slice(0, 10);
+      : payload.climbDate ?? getLocalIsoDate();
     const finalEndDate =
       payload.isEndDateEnabled && payload.climbEndDate ? payload.climbEndDate : null;
 
@@ -270,27 +270,34 @@ export function useRecordMutations({
       : selected.id;
     const originalAchievedOn = payload.originalAchievedOn;
 
-    if (originalAchievedOn && originalAchievedOn !== finalDate) {
-      if (!isExperience) {
-        await supabase.from("ascents").delete().match({
-          user_id: session.user.id,
-          summit_id: selected.id,
-          achieved_on: originalAchievedOn,
-        });
+    // Validate photo slots before mutating any existing database rows.
+    const deletedSet = new Set(payload.deletedRecordPhotoIds);
+    const existingRecordPhotos = photos.filter((p) => {
+      const matchesSummit =
+        p.summit_id === expectedSummitId ||
+        (!selected.sub_item_id && p.summit_id === selected.id) ||
+        (isExperience &&
+          selected.sub_item_id &&
+          (p.summit_id === expectedSummitId || p.summit_id === selected.id));
+      if (!matchesSummit || deletedSet.has(p.id)) return false;
+      if (originalAchievedOn) {
+        return p.taken_on === originalAchievedOn || p.taken_on === finalDate;
       }
-      await supabase.from("summit_photos").update({ taken_on: finalDate }).match({
-        user_id: session.user.id,
-        summit_id: expectedSummitId,
-        taken_on: originalAchievedOn,
-      });
-      setPhotos((prev) =>
-        prev.map((p) =>
-          (p.summit_id === expectedSummitId || p.summit_id === selected.id) &&
-          p.taken_on === originalAchievedOn
-            ? { ...p, taken_on: finalDate }
-            : p
-        )
+      return p.taken_on === finalDate;
+    });
+    const existingIds = new Set(existingRecordPhotos.map((p) => p.id));
+    const galleryPhotosToAdd = selectedPhotosForEdit
+      .map((id) => photos.find((p) => p.id === id))
+      .filter((p): p is SummitPhoto => Boolean(p) && !existingIds.has(p!.id));
+
+    const totalCountToSave =
+      existingRecordPhotos.length + galleryPhotosToAdd.length + payload.files.length;
+    if (totalCountToSave > 4) {
+      setNotice(
+        `No puede haber más de 4 fotos en un registro (actualmente hay ${totalCountToSave}). Elimina fotos antes de guardar.`
       );
+      setSaving(false);
+      return { saved: false };
     }
 
     let tripGroupIdToSave = payload.currentTripGroupId;
@@ -426,6 +433,29 @@ export function useRecordMutations({
       return { saved: false };
     }
 
+    if (originalAchievedOn && originalAchievedOn !== finalDate) {
+      if (!isExperience) {
+        await supabase.from("ascents").delete().match({
+          user_id: session.user.id,
+          summit_id: selected.id,
+          achieved_on: originalAchievedOn,
+        });
+      }
+      await supabase.from("summit_photos").update({ taken_on: finalDate }).match({
+        user_id: session.user.id,
+        summit_id: expectedSummitId,
+        taken_on: originalAchievedOn,
+      });
+      setPhotos((prev) =>
+        prev.map((p) =>
+          (p.summit_id === expectedSummitId || p.summit_id === selected.id) &&
+          p.taken_on === originalAchievedOn
+            ? { ...p, taken_on: finalDate }
+            : p
+        )
+      );
+    }
+
     const pendingNotifiedCompanionIds: string[] = [];
     if (isSeparated && payload.currentTripGroupId) {
       await supabase
@@ -515,36 +545,12 @@ export function useRecordMutations({
           .eq("start_date", finalDate)
           .neq("trip_group_id", tripGroupIdToSave);
       }
-    }
-
-    // Recompute kept existing photos & gallery additions accurately
-    const deletedSet = new Set(payload.deletedRecordPhotoIds);
-    const existingRecordPhotos = photos.filter((p) => {
-      const matchesSummit =
-        p.summit_id === expectedSummitId ||
-        (!selected.sub_item_id && p.summit_id === selected.id) ||
-        (isExperience &&
-          selected.sub_item_id &&
-          (p.summit_id === expectedSummitId || p.summit_id === selected.id));
-      if (!matchesSummit || deletedSet.has(p.id)) return false;
-      if (originalAchievedOn) {
-        return p.taken_on === originalAchievedOn || p.taken_on === finalDate;
-      }
-      return p.taken_on === finalDate;
-    });
-    const existingIds = new Set(existingRecordPhotos.map((p) => p.id));
-    const galleryPhotosToAdd = selectedPhotosForEdit
-      .map((id) => photos.find((p) => p.id === id))
-      .filter((p): p is SummitPhoto => Boolean(p) && !existingIds.has(p!.id));
-
-    const totalCountToSave =
-      existingRecordPhotos.length + galleryPhotosToAdd.length + payload.files.length;
-    if (totalCountToSave > 4) {
-      setNotice(
-        `No puede haber más de 4 fotos en un registro (actualmente hay ${totalCountToSave}). Elimina fotos antes de guardar.`
-      );
-      setSaving(false);
-      return { saved: false };
+    } else if (tripGroupIdToSave && payload.selectedCompanions.length === 0) {
+      await supabase
+        .from("record_companions")
+        .delete()
+        .eq("trip_group_id", tripGroupIdToSave)
+        .eq("inviter_id", session.user.id);
     }
 
     if (payload.deletedRecordPhotoIds.length > 0) {
@@ -727,24 +733,47 @@ export function useRecordMutations({
   function deleteAscent(editingExpRecordId: string | null, originalAchievedOn: string | null) {
     if (!supabase || !session || !selected || !originalAchievedOn) return;
 
-    const remainingAscents = ascents.filter(
-      (a) =>
-        a.summit_id === selected.id && a.achieved_on !== originalAchievedOn && !a.is_wishlist
-    );
+    const isExperience = selected.itemType === "experience";
+    const deletingExpRecord =
+      isExperience && editingExpRecordId
+        ? experienceRecords.find((r) => r.id === editingExpRecordId)
+        : undefined;
+    const remainingAscents = isExperience
+      ? []
+      : ascents.filter(
+          (a) =>
+            a.summit_id === selected.id && a.achieved_on !== originalAchievedOn && !a.is_wishlist
+        );
+    const remainingExpRecords = isExperience
+      ? experienceRecords.filter((r) =>
+          editingExpRecordId
+            ? r.id !== editingExpRecordId && r.experience_id === selected.id
+            : !(r.experience_id === selected.id && r.achieved_on === originalAchievedOn)
+        )
+      : [];
+    const hasRemainingRecords = isExperience
+      ? remainingExpRecords.length > 0
+      : remainingAscents.length > 0;
     const registeredDates = new Set(
-      ascents.filter((a) => a.summit_id === selected.id && !a.is_wishlist).map((a) => a.achieved_on)
+      isExperience
+        ? experienceRecords
+            .filter((r) => r.experience_id === selected.id && !r.is_wishlist)
+            .map((r) => r.achieved_on)
+        : ascents.filter((a) => a.summit_id === selected.id && !a.is_wishlist).map((a) => a.achieved_on)
     );
     const hasOtherPhotos = photos.some(
-      (p) => p.summit_id === selected.id && !registeredDates.has(p.taken_on)
+      (p) =>
+        (p.summit_id === selected.id ||
+          (isExperience && p.summit_id.startsWith(`${selected.id}::`))) &&
+        !registeredDates.has(p.taken_on)
     );
-    const isExperience = selected.itemType === "experience";
 
     let confirmMessage = isPeaks
       ? "¿Seguro que quieres eliminar esta ascensión?"
       : isExperience
         ? "¿Seguro que quieres eliminar esta experiencia?"
         : "¿Seguro que quieres eliminar la visita a este país?";
-    if (remainingAscents.length === 0 && hasOtherPhotos) {
+    if (!hasRemainingRecords && hasOtherPhotos) {
       confirmMessage += ' Se eliminarán también las fotos de "Otras fotos".';
     }
 
@@ -778,12 +807,44 @@ export function useRecordMutations({
           return;
         }
 
-        if (remainingAscents.length === 0) {
-          await supabase
-            .from("summit_photos")
-            .delete()
-            .match({ user_id: session.user.id, summit_id: selected.id });
-          setPhotos((prev) => prev.filter((p) => p.summit_id !== selected.id));
+        if (!hasRemainingRecords) {
+          if (isExperience) {
+            await supabase
+              .from("summit_photos")
+              .delete()
+              .eq("user_id", session.user.id)
+              .or(`summit_id.eq.${selected.id},summit_id.like.${selected.id}::%`);
+            setPhotos((prev) =>
+              prev.filter(
+                (p) => p.summit_id !== selected.id && !p.summit_id.startsWith(`${selected.id}::`)
+              )
+            );
+          } else {
+            await supabase
+              .from("summit_photos")
+              .delete()
+              .match({ user_id: session.user.id, summit_id: selected.id });
+            setPhotos((prev) => prev.filter((p) => p.summit_id !== selected.id));
+          }
+        } else if (isExperience && originalAchievedOn) {
+          const targetSubId = deletingExpRecord?.sub_item_id || selected.sub_item_id || null;
+          const targetPhotoSummitId = targetSubId ? `${selected.id}::${targetSubId}` : selected.id;
+          const anotherRecordSameDateAndTarget = remainingExpRecords.some(
+            (r) =>
+              r.achieved_on === originalAchievedOn && (r.sub_item_id || null) === targetSubId
+          );
+          if (!anotherRecordSameDateAndTarget) {
+            await supabase.from("summit_photos").delete().match({
+              user_id: session.user.id,
+              summit_id: targetPhotoSummitId,
+              taken_on: originalAchievedOn,
+            });
+            setPhotos((prev) =>
+              prev.filter(
+                (p) => !(p.summit_id === targetPhotoSummitId && p.taken_on === originalAchievedOn)
+              )
+            );
+          }
         }
 
         if (isExperience) {

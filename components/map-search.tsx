@@ -8,8 +8,10 @@ export type SearchItem = {
   id: string;
   name: string;
   nameLocal?: string;
+  keywords?: string;
   type: "peak" | "country" | "region";
   bounds?: any;
+  getBounds?: () => any;
   coordinates?: [number, number];
 };
 
@@ -55,7 +57,8 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
     const matches = items.filter(item => {
       const nameNorm = normalize(item.name);
       const nameLocalNorm = normalize(item.nameLocal || "");
-      return tokens.every(t => nameNorm.includes(t) || nameLocalNorm.includes(t));
+      const keywordsNorm = normalize(item.keywords || "");
+      return tokens.every(t => nameNorm.includes(t) || nameLocalNorm.includes(t) || keywordsNorm.includes(t));
     }).slice(0, 8);
     setResults(matches);
   }, [query, items]);
@@ -165,9 +168,10 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
                     }
                   }, 100);
                 };
-                if (item.bounds) {
+                const targetBounds = item.bounds ?? item.getBounds?.();
+                if (targetBounds) {
                   map.once("moveend", notifyArrival);
-                  map.flyToBounds(item.bounds, { padding: [20, 20], maxZoom: 10, duration: 0.8 });
+                  map.flyToBounds(targetBounds, { padding: [20, 20], maxZoom: 10, duration: 0.8 });
                 } else if (item.coordinates) {
                   map.once("moveend", notifyArrival);
                   map.flyTo(item.coordinates, 10, { duration: 0.8 });

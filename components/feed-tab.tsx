@@ -23,11 +23,17 @@ const FEED_PREFETCH_DONE_EVENT = "atlas:feed-prefetch-done";
 let globalCachedFeedItems: any[] | null = null;
 let globalFeedLastFetched = 0;
 let isFetchingFeed = false;
+let globalCachedFollowingFeedItems: any[] | null = null;
+let globalCachedFollowingKey = "";
+let globalFollowingFeedLastFetched = 0;
 
 export function clearFeedMemoryCache(): void {
   globalCachedFeedItems = null;
   globalFeedLastFetched = 0;
   isFetchingFeed = false;
+  globalCachedFollowingFeedItems = null;
+  globalCachedFollowingKey = "";
+  globalFollowingFeedLastFetched = 0;
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("app_cached_feed_items");
@@ -174,6 +180,10 @@ export function FeedTab({
   const [feedItems, setFeedItems] = useState<any[]>(
     () => globalCachedFeedItems || getStoredFeedItems() || []
   );
+  const [followingFeedItems, setFollowingFeedItems] = useState<any[] | null>(
+    () => globalCachedFollowingFeedItems
+  );
+  const [followingLoading, setFollowingLoading] = useState(false);
   const [loading, setLoading] = useState(
     () =>
       (!globalCachedFeedItems && !getStoredFeedItems()) ||
@@ -201,7 +211,12 @@ export function FeedTab({
       globalCachedFeedItems = null;
       globalFeedLastFetched = 0;
       isFetchingFeed = false;
+      globalCachedFollowingFeedItems = null;
+      globalCachedFollowingKey = "";
+      globalFollowingFeedLastFetched = 0;
       setFeedItems([]);
+      setFollowingFeedItems(null);
+      setFollowingLoading(false);
       setVisibleLimit(PAGE_SIZE);
       try {
         sessionStorage.removeItem("app_cached_feed_items");
@@ -300,15 +315,71 @@ export function FeedTab({
     };
   }, [isActive]);
 
+  const followingKey = useMemo(
+    () => `${session?.user?.id || ""}:${[...(followingUserIds || [])].sort().join(",")}`,
+    [session?.user?.id, followingUserIds]
+  );
+
+  useEffect(() => {
+    if (!isActive || !followingOnly) {
+      setFollowingLoading(false);
+      return;
+    }
+    if (!followingUserIds || followingUserIds.length === 0) {
+      setFollowingFeedItems([]);
+      setFollowingLoading(false);
+      return;
+    }
+
+    const now = Date.now();
+    if (
+      globalCachedFollowingFeedItems &&
+      globalCachedFollowingKey === followingKey &&
+      now - globalFollowingFeedLastFetched < FEED_CACHE_TTL
+    ) {
+      setFollowingFeedItems(globalCachedFollowingFeedItems);
+      setFollowingLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setFollowingLoading(true);
+    fetchCombinedFeed(120, { userIds: followingUserIds })
+      .then((result) => {
+        if (cancelled || result.error) return;
+        globalCachedFollowingFeedItems = result.items;
+        globalCachedFollowingKey = followingKey;
+        globalFollowingFeedLastFetched = Date.now();
+        setFollowingFeedItems(result.items);
+        if (typeof window !== "undefined") {
+          preloadImages(result.preloadUrls, { maxConcurrent: 3, maxCount: 9 });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFollowingLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, followingOnly, followingKey, followingUserIds]);
+
   const followingUserIdsSet = useMemo(
     () => new Set(followingUserIds || []),
     [followingUserIds]
   );
 
+  const sourceFeedItems = useMemo(() => {
+    if (followingOnly && followingFeedItems !== null) {
+      return followingFeedItems;
+    }
+    return feedItems;
+  }, [followingOnly, followingFeedItems, feedItems]);
+
   const visibleFeedItems = useMemo(
     () =>
       filterFeedItems({
-        feedItems,
+        feedItems: sourceFeedItems,
         enablePeaks,
         enableCountries,
         enableExperiences,
@@ -319,7 +390,7 @@ export function FeedTab({
         followingUserIdsSet,
       }),
     [
-      feedItems,
+      sourceFeedItems,
       enablePeaks,
       enableCountries,
       enableExperiences,
@@ -420,7 +491,7 @@ export function FeedTab({
 
   return (
     <div className="feed-container">
-      {loading ? (
+      {loading || (followingOnly && followingLoading && followingFeedItems === null) ? (
         <AtlasLoader label="Cargando novedades…" />
       ) : visibleFeedItems.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>

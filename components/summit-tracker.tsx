@@ -1259,15 +1259,30 @@ export function SummitTracker({
 
   const currentPhotoGroup = useMemo(() => {
     if (!lightboxPhoto || !selected || !isSelectedValidForCurrentMode) return [];
+    const targetSummitId = lightboxPhoto.summit_id || selected.id;
+    const subItemId = targetSummitId.startsWith(`${selected.id}::`)
+      ? targetSummitId.slice(selected.id.length + 2)
+      : null;
+
     const registeredDates = new Set([
       ...ascents.filter((a) => a.summit_id === selected.id && !a.is_wishlist).map((a) => a.achieved_on),
       ...experienceRecords
-        .filter((r) => r.experience_id === selected.id || r.sub_item_id === selected.id)
+        .filter((r) =>
+          subItemId
+            ? r.experience_id === selected.id && r.sub_item_id === subItemId
+            : r.experience_id === selected.id || r.sub_item_id === selected.id
+        )
         .map((r) => r.achieved_on),
     ]);
-    return registeredDates.has(lightboxPhoto.taken_on)
-      ? photos.filter((p) => p.summit_id === selected.id && p.taken_on === lightboxPhoto.taken_on)
-      : photos.filter((p) => p.summit_id === selected.id && !registeredDates.has(p.taken_on));
+
+    const group = registeredDates.has(lightboxPhoto.taken_on)
+      ? photos.filter((p) => p.summit_id === targetSummitId && p.taken_on === lightboxPhoto.taken_on)
+      : photos.filter((p) => p.summit_id === targetSummitId && !registeredDates.has(p.taken_on));
+
+    if (group.length === 0 || !group.some((p) => p.id === lightboxPhoto.id)) {
+      return [lightboxPhoto];
+    }
+    return group;
   }, [lightboxPhoto, selected, isSelectedValidForCurrentMode, ascents, experienceRecords, photos]);
 
   const lightboxIndex = lightboxPhoto

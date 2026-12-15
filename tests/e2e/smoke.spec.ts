@@ -108,6 +108,8 @@ test.describe("Atlas E2E Browser Smoke Suite", () => {
     await page.goto("/privacidad");
     await expect(page).toHaveTitle(/Política de Privacidad/i);
     await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page.getByText(/Web Push/i)).toBeVisible();
+    await expect(page.getByText(/API REST v1/i)).toBeVisible();
     await expect(page.locator("#tab-view-map .leaflet-container")).toHaveCount(0);
 
     await page.goto("/terminos");
@@ -128,6 +130,15 @@ test.describe("Atlas E2E Browser Smoke Suite", () => {
 
     await dialog.getByRole("button", { name: "Quiero crear una cuenta" }).click();
     await expect(dialog.getByText("He olvidado la contraseña")).toHaveCount(0);
+
+    // Focus trap retains keyboard Tab navigation inside the modal dialog
+    for (let step = 0; step < 8; step++) {
+      await page.keyboard.press("Tab");
+      const activeInsideDialog = await dialog.evaluate((el) =>
+        el.contains(document.activeElement)
+      );
+      expect(activeInsideDialog).toBe(true);
+    }
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);

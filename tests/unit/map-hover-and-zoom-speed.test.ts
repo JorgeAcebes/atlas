@@ -61,9 +61,10 @@ describe("Map Hover Intent Debounce & Responsive Fast Zoom Optimizations", () =>
       expect(worldContent).toContain("clearHoverState");
     });
 
-    it("computes largest polygon bounds once during search item memoization via geo-loader helper", () => {
+    it("computes largest polygon bounds lazily and caches per country via geo-loader helper", () => {
       expect(worldContent).toContain("getLargestPolygonBounds");
-      expect(worldContent).toContain("featureMap.set(country.id, f);");
+      expect(worldContent).toContain("boundsCache.set(c.id, bestBounds);");
+      expect(worldContent).toContain("featuresByCountryId.set(country.id, [f]);");
       expect(content).toContain("export function getLargestPolygonBounds");
     });
 

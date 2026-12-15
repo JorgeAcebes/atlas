@@ -13,7 +13,7 @@ export default function TerminosPage() {
         minHeight: "100vh",
         backgroundColor: "var(--paper, #faf8f1)",
         color: "var(--ink, #18342d)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-dm-sans), sans-serif",
         padding: "2.5rem 1.25rem 4rem",
       }}
     >
@@ -74,7 +74,7 @@ export default function TerminosPage() {
         {/* Título */}
         <h1
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-playfair), Georgia, serif",
             fontSize: "2.25rem",
             fontWeight: 700,
             marginBottom: "0.5rem",
@@ -88,7 +88,7 @@ export default function TerminosPage() {
             fontSize: "0.85rem",
             color: "var(--muted, #62716b)",
             marginBottom: "2rem",
-            fontFamily: "'DM Mono', monospace",
+            fontFamily: "var(--font-dm-mono), monospace",
           }}
         >
           Última actualización: 8 de octubre de 2026
@@ -107,7 +107,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -138,7 +138,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -172,7 +172,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -206,7 +206,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -232,7 +232,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -280,7 +280,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -299,7 +299,7 @@ export default function TerminosPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",

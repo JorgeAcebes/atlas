@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { AppTabsShell } from "@/components/app-tabs-shell";
+import { ModalFocusTrap } from "@/components/shared/modal-focus-trap";
 
 const dmSans = localFont({
   src: "./fonts/dm-sans-latin.woff2",
@@ -178,6 +179,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <Providers>
+          <ModalFocusTrap />
           <AppTabsShell>
             {children}
           </AppTabsShell>

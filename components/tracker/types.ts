@@ -28,6 +28,7 @@ export type SelectedItem = {
   label: string;
   detail: string;
   note: string;
+  searchExtra?: string;
   iconName?: string;
   subItems?: any;
   itemType?: "peak" | "country" | "experience";
@@ -125,6 +126,7 @@ export function countryToItem(country: Country): SelectedItem {
     subtitle: "",
     detail: "",
     note: "",
+    searchExtra: country.capital,
     itemType: "country",
   };
 }

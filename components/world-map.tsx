@@ -225,10 +225,12 @@ function ExperienceMapClickListener({
 const CountryMarker = memo(function CountryMarker({
   country,
   icon,
+  selectingLocation,
   onClick,
 }: {
   country: Country;
   icon: L.DivIcon;
+  selectingLocation?: boolean;
   onClick: (country: Country) => void;
 }) {
   const eventHandlers = useMemo(
@@ -238,7 +240,14 @@ const CountryMarker = memo(function CountryMarker({
     [onClick, country]
   );
 
-  return <Marker position={country.coordinates!} icon={icon} eventHandlers={eventHandlers} />;
+  return (
+    <Marker
+      position={country.coordinates!}
+      icon={icon}
+      interactive={!selectingLocation}
+      eventHandlers={eventHandlers}
+    />
+  );
 });
 
 function CountryMarkersLayer({
@@ -336,7 +345,15 @@ function CountryMarkersLayer({
             : wishlist.has(c.id)
               ? icons.wishlist
               : icons.todo;
-        return <CountryMarker key={c.id} country={c} icon={icon} onClick={handleCountryClick} />;
+        return (
+          <CountryMarker
+            key={c.id}
+            country={c}
+            icon={icon}
+            selectingLocation={selectingLocation}
+            onClick={handleCountryClick}
+          />
+        );
       })}
     </>
   );
@@ -346,10 +363,12 @@ function ExperienceMarkersLayer({
   experienceRecords,
   onExperienceClick,
   experiencesMode,
+  selectingLocation,
 }: {
   experienceRecords: any[];
   onExperienceClick?: (record: any) => void;
   experiencesMode?: boolean;
+  selectingLocation?: boolean;
 }) {
   const map = useMap();
   const [viewport, setViewport] = useState<{ zoom: number; bounds: L.LatLngBounds | null }>(() => {
@@ -434,9 +453,11 @@ function ExperienceMarkersLayer({
               key={cluster.id}
               position={[r.lat, r.lng]}
               icon={getExperienceIcon(r.icon_name)}
+              interactive={!selectingLocation}
               zIndexOffset={1000}
               eventHandlers={{
                 click: () => {
+                  if (selectingLocation) return;
                   if (experiencesMode && onExperienceClick) {
                     onExperienceClick(r);
                   }
@@ -451,11 +472,12 @@ function ExperienceMarkersLayer({
             key={cluster.id}
             position={[cluster.lat, cluster.lng]}
             icon={getExperienceClusterIcon(cluster.count)}
+            interactive={!selectingLocation}
             zIndexOffset={1100}
             title={`${cluster.count} experiencias en esta zona`}
             eventHandlers={{
               click: () => {
-                if (!experiencesMode) return;
+                if (selectingLocation || !experiencesMode) return;
                 const latSpan = Math.abs(cluster.bounds[1][0] - cluster.bounds[0][0]);
                 const lngSpan = Math.abs(cluster.bounds[1][1] - cluster.bounds[0][1]);
                 if (latSpan < 0.002 && lngSpan < 0.002) {
@@ -583,42 +605,56 @@ export const WorldMap = memo(function WorldMap({
     searchItems: SearchItem[];
     polygonCountryIds: Set<string>;
   }>(() => {
-    const featureMap = new Map<string, any>();
-    const featureAreaMap = new Map<string, number>();
+    const featuresByCountryId = new Map<string, any[]>();
     if (geo) {
       for (const f of geo.features) {
         const country = resolveCountryFromFeature(f as any);
         if (country) {
-          const b = getLargestPolygonBounds(f);
-          const areaScore = b
-            ? Math.abs(b.getNorth() - b.getSouth()) * Math.abs(b.getEast() - b.getWest())
-            : 0;
-          const prevArea = featureAreaMap.get(country.id) ?? -1;
-          if (areaScore > prevArea) {
-            featureAreaMap.set(country.id, areaScore);
-            featureMap.set(country.id, f);
-          }
+          const list = featuresByCountryId.get(country.id);
+          if (list) list.push(f);
+          else featuresByCountryId.set(country.id, [f]);
         }
       }
     }
 
+    const boundsCache = new Map<string, L.LatLngBounds | undefined>();
     const items: SearchItem[] = countriesWithCoords.map((c) => {
-      const f = featureMap.get(c.id);
-      const bounds = f ? getLargestPolygonBounds(f) : undefined;
+      const featureList = featuresByCountryId.get(c.id);
       return {
         id: c.id,
         name: c.name,
         nameLocal: c.name,
+        keywords: c.capital,
         type: "country",
         coordinates: c.coordinates,
-        bounds,
-        originalData: c,
+        getBounds: featureList
+          ? () => {
+              if (boundsCache.has(c.id)) {
+                return boundsCache.get(c.id);
+              }
+              let bestBounds: L.LatLngBounds | undefined;
+              let bestArea = -1;
+              for (const feature of featureList) {
+                const candidate = getLargestPolygonBounds(feature);
+                const area = candidate
+                  ? Math.abs(candidate.getNorth() - candidate.getSouth()) *
+                    Math.abs(candidate.getEast() - candidate.getWest())
+                  : 0;
+                if (candidate && area > bestArea) {
+                  bestArea = area;
+                  bestBounds = candidate;
+                }
+              }
+              boundsCache.set(c.id, bestBounds);
+              return bestBounds;
+            }
+          : undefined,
       };
     });
 
     return {
       searchItems: items,
-      polygonCountryIds: new Set(featureMap.keys()),
+      polygonCountryIds: new Set(featuresByCountryId.keys()),
     };
   }, [geo]);
 
@@ -1060,7 +1096,7 @@ export const WorldMap = memo(function WorldMap({
         <MapSearchControl
           items={searchItems}
           onSelect={handleSearchSelect}
-          placeholder="Buscar país..."
+          placeholder="Buscar país o capital..."
           offsetDown={hasCompareButton}
         />
       )}
@@ -1101,6 +1137,7 @@ export const WorldMap = memo(function WorldMap({
         <ExperienceMarkersLayer
           experienceRecords={experienceRecords}
           experiencesMode={experiencesMode}
+          selectingLocation={selectingLocation}
           onExperienceClick={onExperienceClick}
         />
       )}

@@ -13,7 +13,7 @@ export default function PrivacidadPage() {
         minHeight: "100vh",
         backgroundColor: "var(--paper, #faf8f1)",
         color: "var(--ink, #18342d)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-dm-sans), sans-serif",
         padding: "2.5rem 1.25rem 4rem",
       }}
     >
@@ -74,7 +74,7 @@ export default function PrivacidadPage() {
         {/* Título */}
         <h1
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-playfair), Georgia, serif",
             fontSize: "2.25rem",
             fontWeight: 700,
             marginBottom: "0.5rem",
@@ -88,10 +88,10 @@ export default function PrivacidadPage() {
             fontSize: "0.85rem",
             color: "var(--muted, #62716b)",
             marginBottom: "2rem",
-            fontFamily: "'DM Mono', monospace",
+            fontFamily: "var(--font-dm-mono), monospace",
           }}
         >
-          Última actualización: 8 de octubre de 2026
+          Última actualización: 15 de diciembre de 2026
         </p>
 
         {/* Contenido */}
@@ -107,7 +107,7 @@ export default function PrivacidadPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -140,7 +140,7 @@ export default function PrivacidadPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -171,6 +171,12 @@ export default function PrivacidadPage() {
               <li>
                 <strong>Ubicación y Geolocalización:</strong> Atlas <strong>no</strong> rastrea tu ubicación en tiempo real mediante GPS ni en segundo plano. Únicamente vinculamos a tu cuenta las ubicaciones (países, cumbres, experiencias) que tú marques de forma explícita y manual como completadas.
               </li>
+              <li>
+                <strong>Notificaciones Web Push (opcionales):</strong> Si activas los avisos en tu dispositivo y otorgas permiso expreso en el navegador, almacenamos la suscripción técnica de tu navegador (<em>endpoint</em> y claves de cifrado Web Push VAPID) exclusivamente para enviarte notificaciones sobre actividad o invitaciones relacionadas con tu cuenta. Puedes revocar este permiso en cualquier momento desde Ajustes o desde tu navegador.
+              </li>
+              <li>
+                <strong>Claves de API REST e integración MCP (opcionales):</strong> Si generas claves personales de acceso desde Ajustes para usar la API REST v1 o el servidor MCP con clientes o agentes externos, almacenamos únicamente un resumen criptográfico irreversible (hash SHA-256) junto al nombre y alcances de permisos configurados, que puedes revocar o eliminar al instante.
+              </li>
             </ul>
             <p style={{ marginTop: "0.5rem" }}>
               <strong>Finalidad:</strong> Permitirte registrar y visualizar tu
@@ -183,7 +189,7 @@ export default function PrivacidadPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -206,7 +212,7 @@ export default function PrivacidadPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -232,13 +238,16 @@ export default function PrivacidadPage() {
                 <strong>Vercel Inc.</strong>: Alojamiento y despliegue de la
                 aplicación web.
               </li>
+              <li>
+                <strong>Proveedores de cartografía y geocodificación (OpenStreetMap / Nominatim y Carto)</strong>: Para mostrar los mapas base y resolver búsquedas de lugares o coordenadas cuando usas el buscador de ubicaciones o el selector en el mapa; las consultas de lugares se enrutan a través del servidor de Atlas sin exponer tu correo ni tus credenciales.
+              </li>
             </ul>
           </div>
 
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -276,7 +285,7 @@ export default function PrivacidadPage() {
           <div>
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-playfair), Georgia, serif",
                 fontSize: "1.35rem",
                 color: "var(--pine, #245f52)",
                 marginBottom: "0.5rem",
@@ -299,7 +308,16 @@ export default function PrivacidadPage() {
                 Para ello, abre los Ajustes de Perfil, pulsa en{" "}
                 <em>Eliminar cuenta</em> y confirma la acción escribiendo tu usuario. Esta acción borrará
                 de forma permanente e irreversible todo tu progreso, fotografías y perfil de nuestros sistemas.
-                Por motivos de seguridad y para garantizar la titularidad de la cuenta, <strong>no se procesarán solicitudes de baja enviadas por correo electrónico</strong>; la baja debe realizarse exclusivamente a través de este mecanismo integrado en la aplicación.
+              </li>
+              <li>
+                <strong>Atención directa por correo si pierdes el acceso:</strong> Si has perdido el acceso a tu cuenta o correo electrónico, o necesitas ejercer tus derechos RGPD de acceso, rectificación, limitación, portabilidad o supresión, escríbenos a{" "}
+                <a
+                  href="mailto:atlas.maplog@gmail.com"
+                  style={{ color: "var(--pine, #245f52)", fontWeight: 600 }}
+                >
+                  atlas.maplog@gmail.com
+                </a>{" "}
+                y tramitaremos tu solicitud previa verificación razonable de titularidad.
               </li>
             </ul>
           </div>

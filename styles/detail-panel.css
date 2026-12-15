@@ -323,7 +323,14 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
+@media (hover: none), (pointer: coarse) {
+  .photo-select-circle {
+    opacity: 0.92;
+  }
+}
+
 .photo-grid figure:hover .photo-select-circle,
+.photo-grid figure:focus-within .photo-select-circle,
 .photo-select-circle.active {
   opacity: 1;
 }
@@ -393,7 +400,7 @@
   border-color: var(--pine);
 }
 
-@media (max-width: 1024px) and (min-width: 701px) {
+@media (max-width: 999px) and (min-width: 701px) {
   .info-panel {
     width: min(380px, 100vw);
     padding: 32px 28px;

@@ -29,7 +29,7 @@ export default function Loading() {
         justifyContent: "center",
         backgroundColor: "var(--paper, #faf8f1)",
         color: "var(--muted, #62716b)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-dm-sans), sans-serif",
         gap: "1.25rem",
         animation: "fadeIn 0.2s ease-in",
       }}
@@ -72,7 +72,7 @@ export default function Loading() {
           fontSize: "0.85rem",
           letterSpacing: "1.5px",
           textTransform: "uppercase",
-          fontFamily: "'DM Mono', monospace",
+          fontFamily: "var(--font-dm-mono), monospace",
           color: "var(--sage, #5c9b7d)",
           fontWeight: 600,
         }}

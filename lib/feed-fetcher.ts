@@ -26,30 +26,42 @@ export interface FetchFeedResult {
   preloadUrls: string[];
 }
 
-export async function fetchCombinedFeed(limit = 200): Promise<FetchFeedResult> {
+export async function fetchCombinedFeed(
+  limit = 200,
+  options?: { userIds?: string[] }
+): Promise<FetchFeedResult> {
   if (!supabase) {
     return { items: [], error: null, preloadUrls: [] };
   }
 
+  const filterUserIds = Array.isArray(options?.userIds)
+    ? Array.from(new Set(options.userIds.filter(Boolean)))
+    : [];
+
+  let ascQuery = supabase
+    .from("ascents")
+    .select(
+      "id, user_id, summit_id, trip_group_id, created_at, achieved_on, end_date, notes, link, link_name, link_2, link_name_2, profiles!ascents_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
+    )
+    .eq("is_wishlist", false)
+    .or("summit_id.not.ilike.country-%,achieved_on.gt.1900-01-01");
+
+  let expQuery = supabase
+    .from("experience_records")
+    .select(
+      "id, user_id, experience_id, sub_item_id, trip_group_id, created_at, achieved_on, notes, link, link_name, link_2, link_name_2, location_name, profiles!experience_records_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
+    )
+    .eq("is_wishlist", false);
+
+  if (filterUserIds.length > 0) {
+    ascQuery = ascQuery.in("user_id", filterUserIds);
+    expQuery = expQuery.in("user_id", filterUserIds);
+  }
+
   // Parallel base queries (eliminates sequential waterfall)
   const [ascRes, expRes] = await Promise.all([
-    supabase
-      .from("ascents")
-      .select(
-        "id, user_id, summit_id, trip_group_id, created_at, achieved_on, end_date, notes, link, link_name, link_2, link_name_2, profiles!ascents_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
-      )
-      .eq("is_wishlist", false)
-      .or("summit_id.not.ilike.country-%,achieved_on.gt.1900-01-01")
-      .order("created_at", { ascending: false })
-      .limit(limit),
-    supabase
-      .from("experience_records")
-      .select(
-        "id, user_id, experience_id, sub_item_id, trip_group_id, created_at, achieved_on, notes, link, link_name, link_2, link_name_2, location_name, profiles!experience_records_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
-      )
-      .eq("is_wishlist", false)
-      .order("created_at", { ascending: false })
-      .limit(limit),
+    ascQuery.order("created_at", { ascending: false }).limit(limit),
+    expQuery.order("created_at", { ascending: false }).limit(limit),
   ]);
 
   const fetchError = ascRes.error?.message || expRes.error?.message || null;

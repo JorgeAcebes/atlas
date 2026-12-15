@@ -218,7 +218,7 @@ export function ExperienceModals({
                         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                           {cat.experiences.map((exp) => (
                             <div key={exp.id} style={{ marginBottom: "8px" }}>
-                              {!exp.subItems ? (
+                              {!exp.subItems || exp.subItems.length === 0 ? (
                                 <div style={{ display: "flex", gap: 6 }}>
                                   <button
                                     type="button"

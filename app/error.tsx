@@ -27,7 +27,7 @@ export default function ErrorBoundary({
         textAlign: "center",
         background: "var(--paper, #faf8f1)",
         color: "var(--ink, #18342d)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-dm-sans), sans-serif",
       }}
     >
       <div
@@ -70,7 +70,7 @@ export default function ErrorBoundary({
 
         <h1
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-playfair), Georgia, serif",
             fontSize: "1.85rem",
             fontWeight: 700,
             lineHeight: 1.25,

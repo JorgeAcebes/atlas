@@ -63,7 +63,7 @@ export const peaks: Peak[] = [
   { id: "trevinca", code: "49", province: "Zamora", name: "Peña Trevinca", altitude: 2128.7, range: "Macizo de Pena Trevinca", coordinates: [42.243, -6.796], note: "Cumbre compartida con Orense." },
   { id: "moncayo", code: "50", province: "Zaragoza", name: "Moncayo", altitude: 2314.3, range: "Sistema Ibérico", coordinates: [41.79, -1.84], note: "Cumbre compartida con Soria." },
   { id: "ceuta", code: "51", province: "Ceuta", name: "Monte Anyera", altitude: 349.0, range: "Sierra de Anyera", coordinates: [35.89, -5.33], note: "El punto más alto de la ciudad autónoma." },
-  { id: "melilla", code: "52", province: "Melilla", name: "Fuerte de Rostrogordo", altitude: 135.0, range: "Meseta de Rostrogordo", coordinates: [35.31, -2.92], note: "Punto culminante de Melilla." }
+  { id: "melilla", code: "52", province: "Melilla", name: "Fuerte de Rostrogordo", altitude: 135.0, range: "Meseta de Rostrogordo", coordinates: [35.3081, -2.9562], note: "Punto culminante de Melilla." }
 ];
 
 export const peakByCode = Object.fromEntries(peaks.map((peak) => [peak.code, peak]));

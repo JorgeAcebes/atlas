@@ -80,7 +80,7 @@ export const countries: Country[] = [
   { id: "country-ca", iso_a2: "CA", iso_n3: "124", name: "Canadá", capital: "Ottawa", continent: "América", coordinates: [45.4112, -75.6981] },
   { id: "country-cl", iso_a2: "CL", iso_n3: "152", name: "Chile", capital: "Santiago de Chile", continent: "América", coordinates: [-33.4569, -70.6483] },
   { id: "country-co", iso_a2: "CO", iso_n3: "170", name: "Colombia", capital: "Bogotá", continent: "América", coordinates: [4.6097, -74.0817] },
-  { id: "country-cr", iso_a2: "CR", iso_n3: "188", name: "Costa Rica", capital: "San José", continent: "América", coordinates: [10.9519, -85.1357] },
+  { id: "country-cr", iso_a2: "CR", iso_n3: "188", name: "Costa Rica", capital: "San José", continent: "América", coordinates: [9.9281, -84.0907] },
   { id: "country-cu", iso_a2: "CU", iso_n3: "192", name: "Cuba", capital: "La Habana", continent: "América", coordinates: [23.1330, -82.3830] },
   { id: "country-dm", iso_a2: "DM", iso_n3: "212", name: "Dominica", capital: "Roseau", continent: "América", coordinates: [15.3017, -61.3881] },
   { id: "country-do", iso_a2: "DO", iso_n3: "214", name: "República Dominicana", capital: "Santo Domingo", continent: "América", coordinates: [18.4719, -69.8923] },
