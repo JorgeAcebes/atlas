@@ -14,6 +14,7 @@ export default function ResetPasswordPage() {
   const [isExchanging, setIsExchanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exchangedTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -29,25 +30,61 @@ export default function ResetPasswordPage() {
     let cancelled = false;
 
     const hash = window.location.hash;
-    if (hash && hash.includes("error=access_denied")) {
-      if (hash.includes("otp_expired")) {
-        setLinkError("El enlace de recuperación ha caducado o ya ha sido utilizado. Por favor, solicita uno nuevo.");
+    const hashParams = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+    const params = new URLSearchParams(window.location.search);
+    const errParam = params.get("error") || hashParams.get("error");
+    const errCode = params.get("error_code") || hashParams.get("error_code");
+    const errDesc = params.get("error_description") || hashParams.get("error_description");
+
+    if (errParam || errCode) {
+      if (errCode === "otp_expired" || errDesc?.toLowerCase().includes("expired")) {
+        setLinkError(
+          "El enlace de recuperación ha caducado o ya ha sido utilizado. Por favor, solicita uno nuevo."
+        );
       } else {
         setLinkError("Ocurrió un error con el enlace de recuperación.");
       }
       return;
     }
 
-    const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
+    const tokenHash = params.get("token_hash");
+    const otpType = params.get("type");
+
     if (code && supabase) {
+      if (exchangedTokenRef.current === `code:${code}`) return;
+      exchangedTokenRef.current = `code:${code}`;
       setIsExchanging(true);
       supabase.auth
         .exchangeCodeForSession(code)
         .then(({ error: exchangeError }) => {
           if (cancelled) return;
           if (exchangeError) {
-            setLinkError("El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo.");
+            setLinkError(
+              "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLinkError("No se pudo verificar el enlace de recuperación.");
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsExchanging(false);
+        });
+    } else if (tokenHash && otpType === "recovery" && supabase) {
+      if (exchangedTokenRef.current === `hash:${tokenHash}`) return;
+      exchangedTokenRef.current = `hash:${tokenHash}`;
+      setIsExchanging(true);
+      supabase.auth
+        .verifyOtp({ token_hash: tokenHash, type: "recovery" })
+        .then(({ error: verifyError }) => {
+          if (cancelled) return;
+          if (verifyError) {
+            setLinkError(
+              "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
+            );
           }
         })
         .catch(() => {
@@ -59,11 +96,13 @@ export default function ResetPasswordPage() {
           if (!cancelled) setIsExchanging(false);
         });
     } else if (supabase) {
-      // If no code and no access_token in hash, check if there is an active session
+      // If no code/token_hash and no access_token in hash, check if there is an active session
       supabase.auth.getSession().then(({ data }) => {
         if (cancelled) return;
         if (!data?.session && !hash.includes("access_token")) {
-          setLinkError("No se ha detectado ninguna sesión de recuperación activa. Por favor, solicita un enlace nuevo.");
+          setLinkError(
+            "No se ha detectado ninguna sesión de recuperación activa. Por favor, solicita un enlace nuevo."
+          );
         }
       });
     }

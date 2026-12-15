@@ -76,7 +76,7 @@ export function SocialHero({
                   style={{ cursor: "pointer" }}
                 >
                   {myProfile.avatar_url ? (
-                    <img src={getPhotoDisplayUrl(myProfile.avatar_url)} alt={myProfile.username} />
+                    <img src={getPhotoDisplayUrl(myProfile.avatar_url, null, { width: 160 })} alt={myProfile.username} />
                   ) : (
                     myProfile.username.charAt(0).toUpperCase()
                   )}

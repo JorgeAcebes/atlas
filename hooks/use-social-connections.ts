@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { getTrackerMemorySnapshot } from "@/components/tracker/hooks/use-tracker-data";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
 import { usePendingRequests, notifyPendingChanged } from "@/components/use-pending-requests";
 import { usePendingTripInvitations } from "@/components/use-pending-trip-invitations";
@@ -14,12 +16,28 @@ import {
   type SocialProfile,
 } from "@/lib/social-cache";
 
+const PROGRESS_CACHE_TTL = 60 * 1000;
 let cachedUserAscents: any[] = [];
 let cachedUserExpRecords: any[] = [];
 let cachedUserCustomExp: any[] = [];
 let cachedUserCustomCats: any[] = [];
 let cachedUserHiddenItems: any[] = [];
 let cachedProgressUserId: string | null = null;
+let cachedProgressLastFetched = 0;
+
+export function clearSocialProgressCache(): void {
+  cachedUserAscents = [];
+  cachedUserExpRecords = [];
+  cachedUserCustomExp = [];
+  cachedUserCustomCats = [];
+  cachedUserHiddenItems = [];
+  cachedProgressUserId = null;
+  cachedProgressLastFetched = 0;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearSocialProgressCache);
+}
 
 function getStoredProgressData<T>(key: string, userId: string): T[] | null {
   if (typeof window === "undefined" || !userId) return null;
@@ -129,10 +147,9 @@ export function useSocialConnections({
 
   // Preload social connections cleanly (.neq("is_test", true) is enforced in preloadSocialConnections)
   useEffect(() => {
-    if (!session?.user?.id) return;
+    if (!isActive || !session?.user?.id) return;
     const uid = session.user.id;
     let ignore = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const loadConnections = async () => {
       const data = await preloadSocialConnections(uid, Boolean(hookPending));
@@ -144,23 +161,47 @@ export function useSocialConnections({
       }
     };
 
-    if (isActive) loadConnections();
-    else timer = setTimeout(() => { if (!ignore) loadConnections(); }, 500);
+    loadConnections();
 
     return () => {
       ignore = true;
-      if (timer) clearTimeout(timer);
     };
   }, [session?.user?.id, isActive, hookPending]);
 
   // Fetch user progress in parallel for hero counters & StatsModal
   useEffect(() => {
-    if (!session?.user?.id || !supabase) return;
+    if (!isActive || !session?.user?.id || !supabase) return;
     const uid = session.user.id;
     let ignore = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const fetchUserProgress = async () => {
+      const now = Date.now();
+      const trackerSnap = getTrackerMemorySnapshot(uid);
+      if (trackerSnap && now - trackerSnap.lastFetched < PROGRESS_CACHE_TTL) {
+        setUserAscents(trackerSnap.ascents);
+        setUserExpRecords(trackerSnap.experienceRecords);
+        setUserCustomExp(trackerSnap.customExperiences);
+        setUserCustomCats(trackerSnap.customCategories);
+        setUserHiddenItems(trackerSnap.hiddenItems);
+        cachedUserAscents = trackerSnap.ascents;
+        cachedUserExpRecords = trackerSnap.experienceRecords;
+        cachedUserCustomExp = trackerSnap.customExperiences;
+        cachedUserCustomCats = trackerSnap.customCategories;
+        cachedUserHiddenItems = trackerSnap.hiddenItems;
+        cachedProgressUserId = uid;
+        cachedProgressLastFetched = trackerSnap.lastFetched;
+        return;
+      }
+
+      if (cachedProgressUserId === uid && now - cachedProgressLastFetched < PROGRESS_CACHE_TTL) {
+        setUserAscents(cachedUserAscents);
+        setUserExpRecords(cachedUserExpRecords);
+        setUserCustomExp(cachedUserCustomExp);
+        setUserCustomCats(cachedUserCustomCats);
+        setUserHiddenItems(cachedUserHiddenItems);
+        return;
+      }
+
       try {
         const [ascentsRes, expRes, customRes, customCatRes, hiddenRes] = await Promise.all([
           supabase!.from("ascents").select("*").eq("user_id", uid),
@@ -217,17 +258,16 @@ export function useSocialConnections({
           }
         }
         cachedProgressUserId = uid;
+        cachedProgressLastFetched = Date.now();
       } catch (err) {
         console.error("Error fetching progress for social:", err);
       }
     };
 
-    if (isActive) fetchUserProgress();
-    else timer = setTimeout(() => { if (!ignore) fetchUserProgress(); }, 800);
+    fetchUserProgress();
 
     return () => {
       ignore = true;
-      if (timer) clearTimeout(timer);
     };
   }, [isActive, session?.user?.id]);
 

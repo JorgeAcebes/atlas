@@ -76,6 +76,8 @@ export function PhotoLightbox({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isInteracting, setIsInteracting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const [imgRetryCount, setImgRetryCount] = useState(0);
 
   // References for drag/pan and touch gestures
   const stageRef = useRef<HTMLDivElement>(null);
@@ -94,6 +96,8 @@ export function PhotoLightbox({
     setScale(1);
     setPan({ x: 0, y: 0 });
     setMenuOpen(false);
+    setImgError(false);
+    setImgRetryCount(0);
   }, [currentIndex]);
 
   const hasPrev = currentIndex > 0;
@@ -715,26 +719,68 @@ export function PhotoLightbox({
             cursor: scale > 1.05 ? (isInteracting ? "grabbing" : "grab") : "zoom-in",
           }}
         >
-          <img
-            ref={imageRef}
-            key={currentPhoto.id || currentIndex}
-            src={getPhotoDisplayUrl(currentPhoto.public_url, (currentPhoto as any).storage_path)}
-            alt={title || "Foto"}
-            className="lightbox-image"
-            draggable={false}
-            style={{
-              maxWidth: "min(92vw, 1200px)",
-              maxHeight: "calc(100dvh - 210px)",
-              width: "auto",
-              height: "auto",
-              objectFit: "contain",
-              pointerEvents: "none",
-              userSelect: "none",
-              WebkitUserSelect: "none",
-              display: "block",
-              margin: "auto",
-            }}
-          />
+          {imgError ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "12px",
+                color: "rgba(255, 255, 255, 0.85)",
+                textAlign: "center",
+                padding: "24px",
+              }}
+            >
+              <span style={{ fontSize: "14px" }}>No se pudo cargar la imagen</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setImgError(false);
+                  setImgRetryCount((c) => c + 1);
+                }}
+                style={{
+                  background: "rgba(255, 255, 255, 0.14)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255, 255, 255, 0.25)",
+                  borderRadius: "999px",
+                  padding: "6px 14px",
+                  fontSize: "13px",
+                  cursor: "pointer",
+                }}
+              >
+                Reintentar
+              </button>
+            </div>
+          ) : (
+            <img
+              ref={imageRef}
+              key={`${currentPhoto.id || currentIndex}-${imgRetryCount}`}
+              src={(() => {
+                const base = getPhotoDisplayUrl(currentPhoto.public_url, (currentPhoto as any).storage_path);
+                if (!base || imgRetryCount === 0) return base;
+                return `${base}${base.includes("?") ? "&" : "?"}_r=${imgRetryCount}`;
+              })()}
+              alt={title || "Foto"}
+              className="lightbox-image"
+              draggable={false}
+              onLoad={() => setImgError(false)}
+              onError={() => setImgError(true)}
+              style={{
+                maxWidth: "min(92vw, 1200px)",
+                maxHeight: "calc(100dvh - 210px)",
+                width: "auto",
+                height: "auto",
+                objectFit: "contain",
+                pointerEvents: "none",
+                userSelect: "none",
+                WebkitUserSelect: "none",
+                display: "block",
+                margin: "auto",
+              }}
+            />
+          )}
         </div>
       </div>
 

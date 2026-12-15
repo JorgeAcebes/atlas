@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 
 export type SocialProfile = {
   id: string;
@@ -21,6 +22,19 @@ const SOCIAL_CACHE_TTL = 60 * 1000; // 1 minute fresh window
 
 const memorySocialCache: Record<string, SocialData> = {};
 const inFlightPreload: Record<string, Promise<SocialData | null> | undefined> = {};
+
+export function clearSocialMemoryCache(): void {
+  for (const key of Object.keys(memorySocialCache)) {
+    delete memorySocialCache[key];
+  }
+  for (const key of Object.keys(inFlightPreload)) {
+    delete inFlightPreload[key];
+  }
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearSocialMemoryCache);
+}
 
 export function getStoredSocialData(userId: string): SocialData | null {
   if (typeof window === "undefined" || !userId) return null;

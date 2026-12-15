@@ -133,7 +133,7 @@ export function StatsGalleryModal({
                       aria-label={`Ver foto de ${loc.name}`}
                     >
                       <img
-                        src={getPhotoDisplayUrl(photo.public_url || photo.url, photo.storage_path)}
+                        src={getPhotoDisplayUrl(photo.public_url || photo.url, photo.storage_path, { width: 400 })}
                         alt={photo.caption || loc.name}
                         loading="lazy"
                         decoding="async"

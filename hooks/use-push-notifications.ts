@@ -62,7 +62,11 @@ export function usePushNotifications() {
       setPermission(Notification.permission);
     }
 
-    if (!hasPushApis) return;
+    if (!hasPushApis || !session?.user?.id) {
+      setSubscribed(false);
+      setError(null);
+      return;
+    }
 
     let cancelled = false;
     navigator.serviceWorker.ready
@@ -77,7 +81,7 @@ export function usePushNotifications() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [session?.user?.id]);
 
   const enablePush = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -97,6 +101,7 @@ export function usePushNotifications() {
     }
 
     setBusy(true);
+    let subscriptionToRollback: PushSubscription | null = null;
     try {
       const perm =
         Notification.permission === "granted"
@@ -117,6 +122,7 @@ export function usePushNotifications() {
           userVisibleOnly: true,
           applicationServerKey: keyArray.buffer as ArrayBuffer,
         });
+        subscriptionToRollback = subscription;
       }
 
       const jsonSub = subscription.toJSON();
@@ -133,14 +139,21 @@ export function usePushNotifications() {
       });
 
       if (!res.ok) {
+        if (subscriptionToRollback) {
+          await subscriptionToRollback.unsubscribe().catch(() => {});
+        }
         const data = await res.json().catch(() => null);
         setError(data?.detail || data?.error || "No se pudo guardar la suscripción.");
         return false;
       }
 
+      subscriptionToRollback = null;
       setSubscribed(true);
       return true;
     } catch (err: any) {
+      if (subscriptionToRollback) {
+        await subscriptionToRollback.unsubscribe().catch(() => {});
+      }
       setError(err?.message || "No se pudieron activar las notificaciones.");
       return false;
     } finally {

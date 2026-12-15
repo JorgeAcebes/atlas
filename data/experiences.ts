@@ -101,7 +101,7 @@ export const predefinedCategories: ExperienceCategory[] = [
           { id: "indian-cobra", name: "Cobra india" },
           { id: "common-krait", name: "Krait común" },
           { id: "russells-viper", name: "Víbora de Russell" },
-          { id: "saw-scaled-viper", name: "Víbora de escamas garilladas" }
+          { id: "saw-scaled-viper", name: "Víbora de escamas aserradas" }
         ]
       },
       {

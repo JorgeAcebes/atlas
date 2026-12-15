@@ -1,5 +1,19 @@
+import { SIGNED_OUT_EVENT } from "@/lib/events";
+
 const pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
+
+export function cancelPendingLocalCacheWrites(): void {
+  for (const timer of pendingWrites.values()) {
+    clearTimeout(timer);
+  }
+  pendingWrites.clear();
+  inFlightRequests.clear();
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, cancelPendingLocalCacheWrites);
+}
 
 export function readJsonCache<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;

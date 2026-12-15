@@ -14,6 +14,8 @@ interface PhotoEditorProps {
 export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorProps) {
   const [mounted, setMounted] = useState(false);
   const [safeSrc, setSafeSrc] = useState(imageUrl);
+  const [displaySrc, setDisplaySrc] = useState(imageUrl);
+  const [isTransforming, setIsTransforming] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const [crop, setCrop] = useState<Crop>({
@@ -69,15 +71,19 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
           if (active) {
             localBlobUrl = URL.createObjectURL(blob);
             setSafeSrc(localBlobUrl);
+            setDisplaySrc(localBlobUrl);
           }
         } catch {
           if (active) {
             const sep = imageUrl.includes("?") ? "&" : "?";
-            setSafeSrc(`${imageUrl}${sep}_t=${Date.now()}`);
+            const busted = `${imageUrl}${sep}_t=${Date.now()}`;
+            setSafeSrc(busted);
+            setDisplaySrc(busted);
           }
         }
       } else {
         setSafeSrc(imageUrl);
+        setDisplaySrc(imageUrl);
       }
     }
 
@@ -90,6 +96,83 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
       }
     };
   }, [imageUrl]);
+
+  // Pre-render orientation changes into an offscreen canvas so ReactCrop operates on
+  // true pixel coordinates without CSS rotate() bounding-box misalignment.
+  useEffect(() => {
+    if (!safeSrc) return;
+    const isIdentity = rotate === 0 && !flipHorizontal && !flipVertical;
+    if (isIdentity) {
+      setDisplaySrc(safeSrc);
+      setIsTransforming(false);
+      return;
+    }
+
+    let active = true;
+    let transformedBlobUrl = "";
+    setIsTransforming(true);
+
+    const rawImg = new window.Image();
+    rawImg.crossOrigin = "anonymous";
+    rawImg.onload = () => {
+      if (!active || !rawImg.naturalWidth || !rawImg.naturalHeight) {
+        if (active) setIsTransforming(false);
+        return;
+      }
+
+      const isRotated90 = Math.abs(rotate % 180) === 90;
+      const outputWidth = isRotated90 ? rawImg.naturalHeight : rawImg.naturalWidth;
+      const outputHeight = isRotated90 ? rawImg.naturalWidth : rawImg.naturalHeight;
+
+      const offscreen = document.createElement("canvas");
+      offscreen.width = outputWidth;
+      offscreen.height = outputHeight;
+      const offCtx = offscreen.getContext("2d");
+      if (!offCtx) {
+        if (active) {
+          setDisplaySrc(safeSrc);
+          setIsTransforming(false);
+        }
+        return;
+      }
+
+      offCtx.fillStyle = "#ffffff";
+      offCtx.fillRect(0, 0, outputWidth, outputHeight);
+      offCtx.translate(outputWidth / 2, outputHeight / 2);
+      offCtx.rotate((rotate * Math.PI) / 180);
+      offCtx.scale(flipHorizontal ? -1 : 1, flipVertical ? -1 : 1);
+      offCtx.translate(-rawImg.naturalWidth / 2, -rawImg.naturalHeight / 2);
+      offCtx.drawImage(rawImg, 0, 0);
+
+      offscreen.toBlob(
+        (blob) => {
+          if (!active) return;
+          if (blob) {
+            transformedBlobUrl = URL.createObjectURL(blob);
+            setDisplaySrc(transformedBlobUrl);
+          } else {
+            setDisplaySrc(safeSrc);
+          }
+          setIsTransforming(false);
+        },
+        "image/png"
+      );
+    };
+    rawImg.onerror = () => {
+      if (active) {
+        setDisplaySrc(safeSrc);
+        setIsTransforming(false);
+      }
+    };
+    rawImg.src = safeSrc;
+
+    return () => {
+      active = false;
+      if (transformedBlobUrl) {
+        URL.revokeObjectURL(transformedBlobUrl);
+      }
+    };
+  }, [safeSrc, rotate, flipHorizontal, flipVertical]);
 
   const handleRotate = useCallback(() => {
     setRotate((r) => (r + 90) % 360);
@@ -119,7 +202,7 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
   }, []);
 
   async function handleSave() {
-    if (!imgRef.current || isSaving) return;
+    if (!imgRef.current || isSaving || isTransforming) return;
     const image = imgRef.current;
     if (!image.naturalWidth || !image.naturalHeight) return;
 
@@ -132,7 +215,7 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
         return;
       }
 
-      // Scale from DOM to natural image size
+      // Scale from DOM to already-oriented natural image size
       const scaleX = image.naturalWidth / image.width;
       const scaleY = image.naturalHeight / image.height;
 
@@ -147,9 +230,8 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
       const cropWidth = hasValidCrop ? completedCrop.width * scaleX : image.naturalWidth;
       const cropHeight = hasValidCrop ? completedCrop.height * scaleY : image.naturalHeight;
 
-      const isRotated90 = Math.abs(rotate % 180) === 90;
-      const outputWidth = isRotated90 ? cropHeight : cropWidth;
-      const outputHeight = isRotated90 ? cropWidth : cropHeight;
+      const outputWidth = cropWidth;
+      const outputHeight = cropHeight;
 
       // Limit output size to max 1600px dimension
       const MAX_DIM = 1600;
@@ -158,19 +240,12 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
         scaleOut = MAX_DIM / Math.max(outputWidth, outputHeight);
       }
 
-      canvas.width = Math.round(outputWidth * scaleOut);
-      canvas.height = Math.round(outputHeight * scaleOut);
+      canvas.width = Math.max(1, Math.round(outputWidth * scaleOut));
+      canvas.height = Math.max(1, Math.round(outputHeight * scaleOut));
 
       // Fill white background to prevent transparent pixels from becoming black when exported to JPEG
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Scale context to draw downsized output
-      ctx.scale(scaleOut, scaleOut);
-      ctx.translate(outputWidth / 2, outputHeight / 2);
-      ctx.rotate((rotate * Math.PI) / 180);
-      ctx.scale(flipHorizontal ? -1 : 1, flipVertical ? -1 : 1);
-      ctx.translate(-cropWidth / 2, -cropHeight / 2);
 
       ctx.drawImage(
         image,
@@ -180,8 +255,8 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
         cropHeight,
         0,
         0,
-        cropWidth,
-        cropHeight
+        canvas.width,
+        canvas.height
       );
 
       canvas.toBlob(
@@ -258,7 +333,7 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
 
         <button
           onClick={handleSave}
-          disabled={isSaving}
+          disabled={isSaving || isTransforming}
           style={{
             background: "#ffffff",
             border: "none",
@@ -267,12 +342,13 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
             fontWeight: 600,
             padding: "8px 20px",
             borderRadius: "20px",
-            cursor: isSaving ? "not-allowed" : "pointer",
-            opacity: isSaving ? 0.7 : 1,
+            cursor: isSaving || isTransforming ? "not-allowed" : "pointer",
+            opacity: isSaving || isTransforming ? 0.7 : 1,
             transition: "all 0.2s ease",
+            whiteSpace: "nowrap",
           }}
         >
-          {isSaving ? "Guardando..." : "Guardar"}
+          {isSaving ? "Guardando..." : isTransforming ? "Procesando..." : "Guardar"}
         </button>
       </div>
 
@@ -295,15 +371,16 @@ export default function PhotoEditor({ imageUrl, onSave, onCancel }: PhotoEditorP
         >
           <img
             ref={imgRef}
-            src={safeSrc}
+            src={displaySrc}
             alt="Editor de foto"
             crossOrigin="anonymous"
             style={{
-              transform: `scale(${scale}) rotate(${rotate}deg) scaleX(${flipHorizontal ? -1 : 1}) scaleY(${flipVertical ? -1 : 1})`,
+              transform: scale !== 1 ? `scale(${scale})` : undefined,
               maxHeight: "68vh",
               maxWidth: "92vw",
               objectFit: "contain",
-              transition: "transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)",
+              transition: "opacity 0.15s ease",
+              opacity: isTransforming ? 0.65 : 1,
               display: "block",
             }}
           />

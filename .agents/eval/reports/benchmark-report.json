@@ -1,10 +1,10 @@
 {
-  "timestamp": "2026-11-24T16:17:34.076Z",
+  "timestamp": "2026-12-15T18:51:21.592Z",
   "totalTasks": 6,
   "passedTasks": 6,
   "failedTasks": 0,
   "averageScore": 100,
-  "totalDurationMs": 78549,
+  "totalDurationMs": 65563,
   "results": [
     {
       "taskId": "eval-01-peaks-integrity",
@@ -38,10 +38,10 @@
       "category": "database",
       "pass": true,
       "score": 100,
-      "durationMs": 31,
+      "durationMs": 52,
       "message": "All migrations sequence and RLS policies verified",
       "details": {
-        "totalMigrations": 34,
+        "totalMigrations": 37,
         "issues": []
       }
     },
@@ -64,7 +64,7 @@
       "category": "database",
       "pass": true,
       "score": 100,
-      "durationMs": 6,
+      "durationMs": 7,
       "message": "Supabase mock client contracts fully verified",
       "details": {
         "issues": []
@@ -76,7 +76,7 @@
       "category": "quality",
       "pass": true,
       "score": 100,
-      "durationMs": 78496,
+      "durationMs": 65492,
       "message": "Typecheck, ESLint, and Vitest all passed",
       "details": {
         "issues": []

@@ -92,6 +92,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
 };
 
 const BOOTSTRAP_SCRIPT = `
@@ -135,14 +136,6 @@ const BOOTSTRAP_SCRIPT = `
     });
 
     if ('serviceWorker' in navigator) {
-      var hadController = !!navigator.serviceWorker.controller;
-      var refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function() {
-        if (hadController && !refreshing) {
-          refreshing = true;
-          window.location.reload();
-        }
-      });
       var registerSW = function() {
         navigator.serviceWorker.register('/sw.js').then(function(reg) {
           reg.update();
@@ -173,7 +166,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {process.env.NEXT_PUBLIC_SUPABASE_URL && (
           <link rel="preconnect" href={process.env.NEXT_PUBLIC_SUPABASE_URL} crossOrigin="anonymous" />
         )}
-        <link rel="preload" href="/world-countries.topo.json" as="fetch" crossOrigin="anonymous" />
+        <link rel="prefetch" href="/world-countries.topo.json" as="fetch" crossOrigin="anonymous" />
         <link rel="prefetch" href="/provincias_spain.topo.json" as="fetch" crossOrigin="anonymous" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

@@ -257,7 +257,7 @@ export async function resolveRecordMetadata(
       const [baseExpId, subId] = cleanId.split("::");
       let query = supabase
         .from("experience_records")
-        .select("achieved_on, end_date, notes")
+        .select("achieved_on, notes")
         .eq("user_id", profile.id)
         .eq("experience_id", baseExpId)
         .eq("is_wishlist", false);
@@ -273,7 +273,6 @@ export async function resolveRecordMetadata(
       if (expRec) {
         notes = expRec.notes;
         achievedOn = expRec.achieved_on;
-        endDate = expRec.end_date;
       }
     } else {
       const targetSummitId = matchedPeak?.id || matchedCountry?.id || cleanId;
@@ -333,23 +332,31 @@ export async function resolveRecordMetadata(
       description = `"${notes}"`;
     }
 
-    if (achievedOn && !achievedOn.startsWith("1900-")) {
-      const d = new Date(`${achievedOn}T12:00:00`);
-      const dateText = new Intl.DateTimeFormat("es-ES", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(d);
-
-      let fullDateText = dateText;
-      if (endDate && !endDate.startsWith("1900-") && endDate !== achievedOn) {
-        const ed = new Date(`${endDate}T12:00:00`);
-        const endDateText = new Intl.DateTimeFormat("es-ES", {
+    const formatIsoDate = (raw: string | null | undefined) => {
+      if (!raw) return null;
+      const datePart = String(raw).split("T")[0];
+      if (!datePart || datePart.startsWith("1900-") || !/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+        return null;
+      }
+      const parsed = new Date(`${datePart}T12:00:00Z`);
+      if (Number.isNaN(parsed.getTime())) return null;
+      return {
+        datePart,
+        label: new Intl.DateTimeFormat("es-ES", {
           day: "numeric",
           month: "short",
           year: "numeric",
-        }).format(ed);
-        fullDateText = `${dateText} - ${endDateText}`;
+          timeZone: "UTC",
+        }).format(parsed),
+      };
+    };
+
+    const startFormatted = formatIsoDate(achievedOn);
+    if (startFormatted) {
+      let fullDateText = startFormatted.label;
+      const endFormatted = formatIsoDate(endDate);
+      if (endFormatted && endFormatted.datePart !== startFormatted.datePart) {
+        fullDateText = `${startFormatted.label} - ${endFormatted.label}`;
       }
 
       description = description

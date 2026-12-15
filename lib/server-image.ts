@@ -127,6 +127,14 @@ export async function validateAndOptimizeImageBuffer(
     (origWidth !== null && origWidth > MAX_IMAGE_DIMENSION) ||
     (origHeight !== null && origHeight > MAX_IMAGE_DIMENSION);
 
+  const extMap: Record<SafeImageMime, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  };
+
   try {
     const { data: webpBuffer, info } = await sharp(rawBuffer, { limitInputPixels: 50_000_000 })
       .rotate()
@@ -151,28 +159,43 @@ export async function validateAndOptimizeImageBuffer(
         originalBytes: rawBuffer.length,
       };
     }
-  } catch {
-    // Fall back to original buffer if WebP conversion encounters an edge-case image
+
+    // Re-encode in the verified original format to guarantee EXIF/GPS metadata stripping
+    let pipeline = sharp(rawBuffer, { limitInputPixels: 50_000_000 }).rotate();
+    if (detectedMime === "image/jpeg") {
+      pipeline = pipeline.jpeg({ quality: 85 });
+    } else if (detectedMime === "image/png") {
+      pipeline = pipeline.png();
+    } else if (detectedMime === "image/webp") {
+      pipeline = pipeline.webp({ quality: 85 });
+    } else if (detectedMime === "image/avif") {
+      pipeline = pipeline.avif({ quality: 75 });
+    } else if (detectedMime === "image/gif") {
+      pipeline = pipeline.gif();
+    }
+
+    const { data: strippedBuffer, info: strippedInfo } = await pipeline.toBuffer({
+      resolveWithObject: true,
+    });
+
+    return {
+      buffer: strippedBuffer,
+      contentType: detectedMime,
+      fileSize: strippedBuffer.length,
+      cleanFileName: sanitizeUploadFileName(fileName, extMap[detectedMime]),
+      width: strippedInfo.width || origWidth,
+      height: strippedInfo.height || origHeight,
+      optimized: strippedBuffer.length < rawBuffer.length,
+      originalBytes: rawBuffer.length,
+    };
+  } catch (err) {
+    if (err instanceof ImageValidationError) throw err;
+    throw new ImageValidationError(
+      "corrupt_image",
+      "No se pudo procesar ni limpiar los metadatos de la imagen proporcionada.",
+      400
+    );
   }
-
-  const extMap: Record<SafeImageMime, string> = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-    "image/gif": "gif",
-    "image/avif": "avif",
-  };
-
-  return {
-    buffer: rawBuffer,
-    contentType: detectedMime,
-    fileSize: rawBuffer.length,
-    cleanFileName: sanitizeUploadFileName(fileName, extMap[detectedMime]),
-    width: origWidth,
-    height: origHeight,
-    optimized: false,
-    originalBytes: rawBuffer.length,
-  };
 }
 
 export class ImageValidationError extends Error {

@@ -5,7 +5,11 @@ import {
   checkStorageLimit,
   uploadR2Object,
 } from "@/lib/r2-storage";
-import { detectSafeImageMime } from "@/lib/photo-security";
+import {
+  sanitizeUploadFileName,
+  validateAndOptimizeImageBuffer,
+  ImageValidationError,
+} from "@/lib/server-image";
 import { uploadRateLimiter, getClientIp } from "@/lib/rate-limit";
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -22,6 +26,10 @@ async function uploadWithRetry(options: {
       return await uploadR2Object(options);
     } catch (r2Err: any) {
       lastError = r2Err;
+      const statusCode = r2Err?.$metadata?.httpStatusCode;
+      if (typeof statusCode === "number" && statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
+        throw r2Err;
+      }
       console.warn(`Intento ${attempt} de subida a R2 falló:`, r2Err?.message || r2Err);
       if (attempt < 3) {
         await new Promise((res) => setTimeout(res, 500 * attempt));
@@ -54,8 +62,8 @@ export async function POST(request: Request) {
     const token = authHeader.replace("Bearer ", "");
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseKey = serviceRoleKey || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
@@ -68,26 +76,22 @@ export async function POST(request: Request) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const [authResult, formData] = await Promise.all([
-      supabaseAdmin.auth.getUser(token),
-      request.formData().catch(() => null),
-    ]);
-
     const {
       data: { user },
       error: userError,
-    } = authResult;
+    } = await supabaseAdmin.auth.getUser(token);
 
     if (userError || !user) {
       return NextResponse.json({ error: "Token inválido o expirado" }, { status: 401 });
     }
 
+    const formData = await request.formData().catch(() => null);
     if (!formData) {
       return NextResponse.json({ error: "Formulario inválido" }, { status: 400 });
     }
 
     const summitId = (formData.get("summitId") as string) || "general";
-    const folder = summitId ? String(summitId).replace(/[^a-zA-Z0-9._-]/g, "-") : "general";
+    const folder = sanitizeUploadFileName(summitId || "general");
 
     const rawBatchFiles = formData
       .getAll("files")
@@ -132,25 +136,19 @@ export async function POST(request: Request) {
         }
 
         const buffer = Buffer.from(await batchFile.arrayBuffer());
-        const detectedMime = detectSafeImageMime(buffer);
-        if (!detectedMime) {
-          return NextResponse.json(
-            { error: "Formato de imagen no permitido. Solo se aceptan JPEG, PNG, WebP, GIF o AVIF." },
-            { status: 400 }
-          );
-        }
+        const optimized = await validateAndOptimizeImageBuffer(buffer, rawFileName);
 
-        totalBytes += batchFile.size;
+        totalBytes += optimized.fileSize;
         prepared.push({
-          buffer,
-          contentType: detectedMime,
-          fileSize: batchFile.size,
-          cleanFileName: rawFileName.replace(/[^a-zA-Z0-9._-]/g, "-"),
+          buffer: optimized.buffer,
+          contentType: optimized.contentType,
+          fileSize: optimized.fileSize,
+          cleanFileName: sanitizeUploadFileName(optimized.cleanFileName),
           rawFileName,
         });
       }
 
-      const storageCheck = await checkStorageLimit(totalBytes, supabaseAdmin);
+      const storageCheck = await checkStorageLimit(totalBytes, serviceRoleKey ? supabaseAdmin : null);
       if (!storageCheck.allowed) {
         return NextResponse.json(
           {
@@ -215,18 +213,10 @@ export async function POST(request: Request) {
     }
 
     const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const detectedMime = detectSafeImageMime(buffer);
-    if (!detectedMime) {
-      return NextResponse.json(
-        { error: "Formato de imagen no permitido. Solo se aceptan JPEG, PNG, WebP, GIF o AVIF." },
-        { status: 400 }
-      );
-    }
+    const optimized = await validateAndOptimizeImageBuffer(Buffer.from(arrayBuffer), rawFileName);
 
     // Strict 9.5 GB cap verification
-    const storageCheck = await checkStorageLimit(fileSize, supabaseAdmin);
+    const storageCheck = await checkStorageLimit(optimized.fileSize, serviceRoleKey ? supabaseAdmin : null);
 
     if (!storageCheck.allowed) {
       return NextResponse.json(
@@ -249,7 +239,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const cleanFileName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, "-");
+    const cleanFileName = sanitizeUploadFileName(optimized.cleanFileName);
     const uniqueId = crypto.randomUUID();
     const storagePath = `${user.id}/${folder}/${uniqueId}-${cleanFileName}`;
 
@@ -257,8 +247,8 @@ export async function POST(request: Request) {
     try {
       r2Result = await uploadWithRetry({
         key: storagePath,
-        buffer,
-        contentType: detectedMime,
+        buffer: optimized.buffer,
+        contentType: optimized.contentType,
       });
     } catch (lastError) {
       console.error("Error al subir imagen a Cloudflare R2 tras 3 intentos:", lastError);
@@ -272,9 +262,12 @@ export async function POST(request: Request) {
       provider: "r2",
       publicUrl: r2Result.publicUrl,
       storagePath: r2Result.storagePath,
-      fileSize,
+      fileSize: optimized.fileSize,
     });
   } catch (err: any) {
+    if (err instanceof ImageValidationError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
     console.error("Error en upload photos API:", err);
     return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
   }

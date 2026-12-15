@@ -7,11 +7,13 @@ import React, {
   useState,
   useCallback,
   useMemo,
+  useRef,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { preloadSocialConnections } from "@/lib/social-cache";
+import { emitSignedOut, purgeLocalAtlasUserStorage } from "@/lib/events";
 
 export type UserProfile = {
   id: string;
@@ -159,12 +161,24 @@ export function AuthProvider({
   const [profile, setProfile] = useState<UserProfile | null>(initBootstrap.effProfile);
   const [session, setSession] = useState<Session | null>(initBootstrap.initSession);
   const [loading, setLoading] = useState(initBootstrap.initLoading);
+  const lastProfileRefreshRef = useRef<{ userId: string; ts: number } | null>(null);
 
-  const refreshProfile = useCallback(async (activeSession?: Session | null) => {
+  const refreshProfile = useCallback(async (activeSession?: Session | null, force = false) => {
     const s = activeSession !== undefined ? activeSession : globalSession;
     if (!s || !supabase) {
       return;
     }
+
+    const now = Date.now();
+    if (
+      !force &&
+      lastProfileRefreshRef.current &&
+      lastProfileRefreshRef.current.userId === s.user.id &&
+      now - lastProfileRefreshRef.current.ts < 5000
+    ) {
+      return;
+    }
+    lastProfileRefreshRef.current = { userId: s.user.id, ts: now };
 
     try {
       const { data, error } = await supabase
@@ -191,21 +205,46 @@ export function AuthProvider({
   }, []);
 
   const signOut = useCallback(async () => {
-    if (!supabase) return;
-    try {
-      await supabase.auth.signOut();
-    } catch (err) {
-      console.error("Error during signOut:", err);
+    const tokenBeforeSignOut = globalSession?.access_token;
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          const endpoint = sub.endpoint;
+          await sub.unsubscribe().catch(() => {});
+          if (tokenBeforeSignOut && endpoint) {
+            await fetch("/api/push/subscribe", {
+              method: "DELETE",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${tokenBeforeSignOut}`,
+              },
+              body: JSON.stringify({ endpoint }),
+            }).catch(() => {});
+          }
+        }
+      } catch {
+        /* best-effort push cleanup before signOut */
+      }
     }
+
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch (err) {
+        console.error("Error during signOut:", err);
+      }
+    }
+    lastProfileRefreshRef.current = null;
     globalSession = null;
     globalProfile = null;
     setSession(null);
     setProfile(null);
     persistSessionSnapshot(null);
     persistProfileCookie(null);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("app_user_profile");
-    }
+    purgeLocalAtlasUserStorage();
+    emitSignedOut();
   }, []);
 
   useEffect(() => {
@@ -257,15 +296,15 @@ export function AuthProvider({
       if (!isMounted) return;
 
       if (event === "SIGNED_OUT") {
+        lastProfileRefreshRef.current = null;
         globalSession = null;
         globalProfile = null;
         setSession(null);
         setProfile(null);
         persistSessionSnapshot(null);
         persistProfileCookie(null);
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("app_user_profile");
-        }
+        purgeLocalAtlasUserStorage();
+        emitSignedOut();
         return;
       }
 

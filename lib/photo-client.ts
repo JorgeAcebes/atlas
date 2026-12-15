@@ -2,6 +2,11 @@
  * Unified client for photo URL resolution, upload, and deletion.
  */
 
+export type PhotoWidthPreset = 160 | 400 | 800;
+
+const ALLOWED_WIDTH_PRESETS = new Set<number>([160, 400, 800]);
+const PHOTOS_VIEW_PREFIX = "/api/photos/view/";
+
 export interface UploadPhotoResult {
   publicUrl: string;
   storagePath: string;
@@ -15,15 +20,44 @@ function getPhotoBasePrefix(): string {
   return customDomain || "/api/photos/view";
 }
 
+function stripProxyQueryParams(url: string): string {
+  if (!url.startsWith(PHOTOS_VIEW_PREFIX)) return url;
+  const qIndex = url.indexOf("?");
+  return qIndex === -1 ? url : url.slice(0, qIndex);
+}
+
+function applyPhotoWidthParam(resolvedUrl: string, width?: PhotoWidthPreset): string {
+  if (!resolvedUrl) return "";
+  if (!resolvedUrl.startsWith(PHOTOS_VIEW_PREFIX)) {
+    return resolvedUrl;
+  }
+
+  const qIndex = resolvedUrl.indexOf("?");
+  const basePath = qIndex === -1 ? resolvedUrl : resolvedUrl.slice(0, qIndex);
+  const existingQuery = qIndex === -1 ? "" : resolvedUrl.slice(qIndex + 1);
+  const params = new URLSearchParams(existingQuery);
+  params.delete("w");
+
+  if (width && ALLOWED_WIDTH_PRESETS.has(width)) {
+    params.set("w", String(width));
+  }
+
+  const qs = params.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
 /**
  * Resolves the optimal display URL for a photo or avatar.
  * - Preserves `blob:` and `data:` previews untouched.
  * - Routes `.r2.dev` (blocked by some ISPs), Supabase Storage URLs, and raw `storagePath`
  *   through `NEXT_PUBLIC_R2_CUSTOM_DOMAIN` (when set) or `/api/photos/view/<path>`.
+ * - Optionally appends `?w=160|400|800` for responsive thumbnails when served via `/api/photos/view/`,
+ *   or strips `?w=` when `width` is omitted (e.g. full-res PhotoLightbox).
  */
 export function getPhotoDisplayUrl(
   url?: string | null,
-  storagePath?: string | null
+  storagePath?: string | null,
+  options?: { width?: PhotoWidthPreset }
 ): string {
   if (!url && !storagePath) return "";
 
@@ -36,16 +70,18 @@ export function getPhotoDisplayUrl(
     .trim()
     .replace(/\/+$/, "");
 
+  const width = options?.width;
+
   if (storagePath) {
     const cleanPath = storagePath.replace(/^\/+/, "");
     if (
       !url ||
       url.includes(".r2.dev") ||
       url.includes("supabase.co/storage/") ||
-      url.startsWith("/api/photos/view/") ||
+      url.startsWith(PHOTOS_VIEW_PREFIX) ||
       (!url.startsWith("http") && !url.startsWith("/"))
     ) {
-      return `${basePrefix}/${cleanPath}`;
+      return applyPhotoWidthParam(`${basePrefix}/${cleanPath}`, width);
     }
   }
 
@@ -53,7 +89,7 @@ export function getPhotoDisplayUrl(
     if (url.includes(".r2.dev/")) {
       const match = url.match(/https?:\/\/[^/]+\.r2\.dev\/(.+)$/);
       if (match && match[1]) {
-        return `${basePrefix}/${match[1]}`;
+        return applyPhotoWidthParam(`${basePrefix}/${match[1]}`, width);
       }
     }
     if (url.includes("supabase.co/storage/v1/object/public/summit-photos/")) {
@@ -61,16 +97,17 @@ export function getPhotoDisplayUrl(
         /supabase\.co\/storage\/v1\/object\/public\/summit-photos\/(.+)$/
       );
       if (match && match[1]) {
-        return `${basePrefix}/${match[1]}`;
+        return applyPhotoWidthParam(`${basePrefix}/${match[1]}`, width);
       }
     }
-    if (customDomain && url.startsWith("/api/photos/view/")) {
-      return `${customDomain}/${url.slice("/api/photos/view/".length)}`;
+    if (customDomain && url.startsWith(PHOTOS_VIEW_PREFIX)) {
+      const cleanLocal = stripProxyQueryParams(url);
+      return `${customDomain}/${cleanLocal.slice(PHOTOS_VIEW_PREFIX.length)}`;
     }
     if (!url.startsWith("http") && !url.startsWith("/")) {
-      return `${basePrefix}/${url.replace(/^\/+/, "")}`;
+      return applyPhotoWidthParam(`${basePrefix}/${url.replace(/^\/+/, "")}`, width);
     }
-    return url;
+    return applyPhotoWidthParam(url, width);
   }
 
   return "";

@@ -8,6 +8,7 @@ import { fetchCombinedFeed } from "@/lib/feed-fetcher";
 import { filterFeedItems } from "@/lib/feed-filter";
 import { preloadImages } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { useAuth } from "./auth-context";
 import { FeedItemCard } from "./feed/feed-item-card";
 import { AtlasLoader } from "./shared/atlas-loader";
@@ -17,10 +18,28 @@ export { compareFeedRecords, areFeedItemsConnected };
 const PAGE_SIZE = 20;
 const FEED_CACHE_TTL = 60 * 1000;
 const FEED_PREFETCH_EVENT = "atlas:feed-prefetched";
+const FEED_PREFETCH_DONE_EVENT = "atlas:feed-prefetch-done";
 
 let globalCachedFeedItems: any[] | null = null;
 let globalFeedLastFetched = 0;
 let isFetchingFeed = false;
+
+export function clearFeedMemoryCache(): void {
+  globalCachedFeedItems = null;
+  globalFeedLastFetched = 0;
+  isFetchingFeed = false;
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem("app_cached_feed_items");
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearFeedMemoryCache);
+}
 
 function getStoredFeedItems(): any[] | null {
   if (typeof window === "undefined") return null;
@@ -37,13 +56,16 @@ function collectFeedItemMediaUrls(items: any[]): string[] {
   const urls: string[] = [];
   for (const item of items) {
     const avatarUrl = item?.profiles?.avatar_url
-      ? getPhotoDisplayUrl(item.profiles.avatar_url)
+      ? getPhotoDisplayUrl(item.profiles.avatar_url, null, { width: 160 })
       : "";
     if (avatarUrl) urls.push(avatarUrl);
 
     if (Array.isArray(item?.photos)) {
+      const thumbWidth = item.photos.length === 1 ? 800 : 400;
       for (const photo of item.photos.slice(0, 4)) {
-        const photoUrl = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path);
+        const photoUrl = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path, {
+          width: thumbWidth,
+        });
         if (photoUrl) urls.push(photoUrl);
       }
     }
@@ -90,7 +112,7 @@ export async function prefetchFeedInBackground(opts?: {
   ) {
     const urls = collectPriorityFeedMediaUrls(globalCachedFeedItems, targetMode, targetExp);
     if (urls.length > 0) {
-      preloadImages(urls, { maxConcurrent: 3, maxCount: 24, immediate: true });
+      preloadImages(urls, { maxConcurrent: 2, maxCount: 12 });
     }
     return;
   }
@@ -111,12 +133,13 @@ export async function prefetchFeedInBackground(opts?: {
     }
     const priorityUrls = collectPriorityFeedMediaUrls(result.items, targetMode, targetExp);
     const urlsToWarm = priorityUrls.length > 0 ? priorityUrls : result.preloadUrls;
-    preloadImages(urlsToWarm, { maxConcurrent: 3, maxCount: 24, immediate: true });
+    preloadImages(urlsToWarm, { maxConcurrent: 2, maxCount: 12 });
     window.dispatchEvent(new CustomEvent(FEED_PREFETCH_EVENT));
   } catch {
     /* ignore background prefetch errors */
   } finally {
     isFetchingFeed = false;
+    window.dispatchEvent(new CustomEvent(FEED_PREFETCH_DONE_EVENT));
   }
 }
 
@@ -171,11 +194,29 @@ export function FeedTab({
     const handlePrefetched = () => {
       if (globalCachedFeedItems && globalCachedFeedItems.length > 0) {
         setFeedItems(globalCachedFeedItems);
-        setLoading(false);
+      }
+      setLoading(false);
+    };
+    const handleSignedOut = () => {
+      globalCachedFeedItems = null;
+      globalFeedLastFetched = 0;
+      isFetchingFeed = false;
+      setFeedItems([]);
+      setVisibleLimit(PAGE_SIZE);
+      try {
+        sessionStorage.removeItem("app_cached_feed_items");
+      } catch {
+        /* ignore */
       }
     };
     window.addEventListener(FEED_PREFETCH_EVENT, handlePrefetched);
-    return () => window.removeEventListener(FEED_PREFETCH_EVENT, handlePrefetched);
+    window.addEventListener(FEED_PREFETCH_DONE_EVENT, handlePrefetched);
+    window.addEventListener(SIGNED_OUT_EVENT, handleSignedOut);
+    return () => {
+      window.removeEventListener(FEED_PREFETCH_EVENT, handlePrefetched);
+      window.removeEventListener(FEED_PREFETCH_DONE_EVENT, handlePrefetched);
+      window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOut);
+    };
   }, []);
 
   useEffect(() => {
@@ -195,7 +236,13 @@ export function FeedTab({
         return;
       }
 
-      if (isFetchingFeed) return;
+      if (isFetchingFeed) {
+        if (globalCachedFeedItems && globalCachedFeedItems.length > 0) {
+          setFeedItems(globalCachedFeedItems);
+          setLoading(false);
+        }
+        return;
+      }
 
       if (!isBackground && (!globalCachedFeedItems || globalCachedFeedItems.length === 0)) {
         const stored = getStoredFeedItems();
@@ -293,12 +340,12 @@ export function FeedTab({
   );
   const hasMoreItems = visibleFeedItems.length > paginatedItems.length;
 
-  // Filter-aware preload: warm full photo grids & avatars for the first 6 visible cards of the active tab/filter
+  // Filter-aware preload: warm photo grids & avatars for the first 6 visible cards of the active tab/filter
   useEffect(() => {
     if (!isActive || visibleFeedItems.length === 0) return;
     const urls = collectFeedItemMediaUrls(visibleFeedItems.slice(0, 6));
     if (urls.length > 0) {
-      preloadImages(urls, { maxConcurrent: 3, maxCount: 20, immediate: true });
+      preloadImages(urls, { maxConcurrent: 3, maxCount: 16, immediate: true });
     }
   }, [isActive, visibleFeedItems]);
 
@@ -323,7 +370,7 @@ export function FeedTab({
           const lookaheadSlice = visibleFeedItemsRef.current.slice(maxIdx + 1, maxIdx + 7);
           const urls = collectFeedItemMediaUrls(lookaheadSlice);
           if (urls.length > 0) {
-            preloadImages(urls, { maxConcurrent: 3, maxCount: 24, immediate: true });
+            preloadImages(urls, { maxConcurrent: 3, maxCount: 16 });
           }
         }
       },
@@ -358,7 +405,7 @@ export function FeedTab({
               visibleFeedItemsRef.current.slice(prev, next + 4)
             );
             if (nextBatchUrls.length > 0) {
-              preloadImages(nextBatchUrls, { maxConcurrent: 3, maxCount: 20, immediate: true });
+              preloadImages(nextBatchUrls, { maxConcurrent: 3, maxCount: 16 });
             }
             return next;
           });

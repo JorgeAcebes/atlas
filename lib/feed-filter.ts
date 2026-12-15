@@ -3,6 +3,13 @@ import { es } from "date-fns/locale";
 import { formatRecordDateRange, isUnknownDate, parseLocalNoonDate } from "@/lib/date-utils";
 import { countriesById, peakProvincesById, peaksById } from "@/lib/progress-utils";
 
+function normalizeSearchableText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 export interface FilterFeedOptions {
   feedItems: ReadonlyArray<any>;
   enablePeaks: boolean;
@@ -62,7 +69,7 @@ export function filterFeedItems({
     return isCountry;
   });
 
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const trimmedQuery = normalizeSearchableText(searchQuery.trim());
   if (!trimmedQuery) return items;
 
   const tokens = trimmedQuery.split(/\s+/).filter(Boolean);
@@ -112,20 +119,20 @@ export function filterFeedItems({
       }
     }
 
-    const searchable = [
-      username,
-      `@${username}`,
-      locName,
-      extraLoc,
-      item.location_name || "",
-      item.notes || "",
-      dateRangeStr,
-      dateWords,
-      item.achieved_on || "",
-      item.end_date || "",
-    ]
-      .join(" ")
-      .toLowerCase();
+    const searchable = normalizeSearchableText(
+      [
+        username,
+        `@${username}`,
+        locName,
+        extraLoc,
+        item.location_name || "",
+        item.notes || "",
+        dateRangeStr,
+        dateWords,
+        item.achieved_on || "",
+        item.end_date || "",
+      ].join(" ")
+    );
 
     return tokens.every((t) => searchable.includes(t));
   });

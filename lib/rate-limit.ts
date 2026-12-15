@@ -79,6 +79,11 @@ export class RateLimiter {
 }
 
 export function getClientIp(request: Request): string {
+  const vercelForwardedFor = request.headers.get("x-vercel-forwarded-for");
+  if (vercelForwardedFor) {
+    const firstVercelIp = vercelForwardedFor.split(",")[0].trim();
+    if (firstVercelIp) return firstVercelIp;
+  }
   const xForwardedFor = request.headers.get("x-forwarded-for");
   if (xForwardedFor) {
     const firstIp = xForwardedFor.split(",")[0].trim();

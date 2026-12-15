@@ -149,6 +149,12 @@
   animation: shimmer 1.6s infinite linear;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .map-loading {
+    animation: none;
+  }
+}
+
 /* ── Leaflet overrides ──────────────────── */
 .leaflet-container {
   font-family: var(--font-sans);
@@ -472,6 +478,20 @@
 .map .summit-pin:hover {
   opacity: 1 !important;
   transform: scale(1.15) !important;
+}
+
+.summit-pin--experience-cluster {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #cba6f7;
+  color: #11111b;
+  border: 2px solid #181825;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 0 0 3px rgba(203, 166, 247, 0.32), 0 3px 10px rgba(0, 0, 0, 0.35);
 }
 
 .leaflet-popup-content-wrapper {

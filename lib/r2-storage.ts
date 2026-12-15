@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -60,6 +61,8 @@ export function createR2Client(endpointUrl?: string): S3Client {
     region: "auto",
     endpoint,
     forcePathStyle: true,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: {
       accessKeyId,
       secretAccessKey,
@@ -163,6 +166,15 @@ export async function checkStorageLimit(
         reason: "STORAGE_LIMIT_EXCEEDED",
       };
     }
+  } else {
+    // Fail closed when storage accounting cannot be verified (no admin client)
+    return {
+      allowed: false,
+      currentBytes: maxBytes,
+      maxBytes,
+      remainingBytes: 0,
+      reason: "STORAGE_LIMIT_EXCEEDED",
+    };
   }
 
   const projectedBytes = currentBytes + Math.max(0, additionalBytes);
@@ -258,14 +270,16 @@ export async function deleteR2Object(key: string): Promise<boolean> {
  * Deletes multiple objects from Cloudflare R2 in batches of up to 1,000 keys.
  */
 export async function deleteR2Objects(keys: string[]): Promise<boolean> {
-  if (!isR2Configured() || keys.length === 0) return false;
+  if (!isR2Configured()) return false;
+  if (keys.length === 0) return true;
   try {
     const { bucket } = getSanitizedR2Credentials();
     const client = getR2Client();
     const BATCH_SIZE = 1000;
+    let allSucceeded = true;
     for (let i = 0; i < keys.length; i += BATCH_SIZE) {
       const chunk = keys.slice(i, i + BATCH_SIZE);
-      await client.send(
+      const res = await client.send(
         new DeleteObjectsCommand({
           Bucket: bucket,
           Delete: {
@@ -274,10 +288,57 @@ export async function deleteR2Objects(keys: string[]): Promise<boolean> {
           },
         })
       );
+      if (Array.isArray(res?.Errors) && res.Errors.length > 0) {
+        console.error("Partial errors batch deleting objects from Cloudflare R2:", res.Errors);
+        allSucceeded = false;
+      }
     }
-    return true;
+    return allSucceeded;
   } catch (err) {
     console.error("Error batch deleting objects from Cloudflare R2:", err);
+    return false;
+  }
+}
+
+/**
+ * Deletes every object in Cloudflare R2 under a given key prefix (e.g., `${userId}/`).
+ */
+export async function deleteR2Prefix(prefix: string): Promise<boolean> {
+  if (!isR2Configured() || !prefix) return false;
+  try {
+    const { bucket } = getSanitizedR2Credentials();
+    const client = getR2Client();
+    let continuationToken: string | undefined = undefined;
+    let allSucceeded = true;
+
+    do {
+      const listRes: {
+        Contents?: Array<{ Key?: string }>;
+        IsTruncated?: boolean;
+        NextContinuationToken?: string;
+      } = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        })
+      );
+
+      const keys = (listRes.Contents || [])
+        .map((obj) => obj.Key)
+        .filter((k): k is string => Boolean(k));
+
+      if (keys.length > 0) {
+        const deleted = await deleteR2Objects(keys);
+        if (!deleted) allSucceeded = false;
+      }
+
+      continuationToken = listRes.IsTruncated ? listRes.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return allSucceeded;
+  } catch (err) {
+    console.error(`Error deleting R2 prefix ${prefix}:`, err);
     return false;
   }
 }

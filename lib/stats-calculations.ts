@@ -473,11 +473,21 @@ export function computeExperienceStats(
     }
   };
 
+  const customExpIdSet = new Set(
+    customExperiences.map((ce: any) => ce?.id).filter((id): id is string => Boolean(id))
+  );
+
   for (const r of experienceRecords) {
     if (!r.is_wishlist) indexCompletedRecord(r.experience_id, r.sub_item_id);
   }
   for (const a of ascents) {
-    if (!a.is_wishlist && (a.summit_id?.startsWith("exp-") || a.summit_id?.startsWith("custom-"))) {
+    const cleanAscentId = a.summit_id?.split("::")[0];
+    if (
+      !a.is_wishlist &&
+      (a.summit_id?.startsWith("exp-") ||
+        a.summit_id?.startsWith("custom-") ||
+        (cleanAscentId && customExpIdSet.has(cleanAscentId)))
+    ) {
       indexCompletedRecord(a.summit_id, a.sub_item_id);
     }
   }

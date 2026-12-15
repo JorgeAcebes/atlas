@@ -49,20 +49,23 @@ export function CollectiveVisitorsPanel({
           </p>
           <ul className="collective-visitors-list">
             {selectedSummit.visitors.map((v) => {
+              const username = typeof v.username === "string" ? v.username.trim() : "";
+              const displayHandle = username ? `@${username}` : "@explorador";
+              const avatarInitial = (username || "E").charAt(0).toUpperCase();
               const isExp = Boolean(selectedSummit.isExperience);
               const recordChallenge = isExp ? "experiences" : isPeaks ? "peaks" : "countries";
               const recordId = selectedSummit.id;
-              const profileBaseUrl = v.username
-                ? `/perfil/${v.username}?challenge=${recordChallenge}&from=ranking`
+              const profileBaseUrl = username
+                ? `/perfil/${encodeURIComponent(username)}?challenge=${recordChallenge}&from=ranking`
                 : "";
               const recordUrlWithHash =
-                v.username && recordId
+                username && recordId
                   ? `${profileBaseUrl}#panel=${encodeURIComponent(recordId)}`
                   : profileBaseUrl;
 
               const handleVisitorClick = (e: React.MouseEvent) => {
                 e.stopPropagation();
-                if (!v.username || !recordId) return;
+                if (!username || !recordId) return;
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) {
                   return;
                 }
@@ -75,23 +78,34 @@ export function CollectiveVisitorsPanel({
                 router.push(profileBaseUrl);
               };
 
+              const avatarNode = (
+                <div className="collective-visitor-avatar">
+                  {v.avatar ? (
+                    <img src={getPhotoDisplayUrl(v.avatar, null, { width: 160 })} alt={username || "Explorador"} />
+                  ) : (
+                    avatarInitial
+                  )}
+                </div>
+              );
+
               return (
                 <li key={v.id}>
-                  <Link
-                    href={recordUrlWithHash}
-                    className="collective-visitor-link"
-                    onClick={handleVisitorClick}
-                    title={v.username ? `Ver registro de @${v.username}` : undefined}
-                  >
-                    <div className="collective-visitor-avatar">
-                      {v.avatar ? (
-                        <img src={getPhotoDisplayUrl(v.avatar)} alt={v.username} />
-                      ) : (
-                        v.username.charAt(0).toUpperCase()
-                      )}
+                  {recordUrlWithHash ? (
+                    <Link
+                      href={recordUrlWithHash}
+                      className="collective-visitor-link"
+                      onClick={handleVisitorClick}
+                      title={`Ver registro de ${displayHandle}`}
+                    >
+                      {avatarNode}
+                      <span>{displayHandle}</span>
+                    </Link>
+                  ) : (
+                    <div className="collective-visitor-link">
+                      {avatarNode}
+                      <span>{displayHandle}</span>
                     </div>
-                    <span>@{v.username}</span>
-                  </Link>
+                  )}
                 </li>
               );
             })}

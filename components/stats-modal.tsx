@@ -552,16 +552,28 @@ export function StatsModal({
     [ascents, experienceRecords, customExperiences, customCategories, hiddenItems]
   );
 
+  const customExpIdSet = useMemo(
+    () => new Set(customExperiences.map((ce) => ce?.id).filter((id): id is string => Boolean(id))),
+    [customExperiences]
+  );
+
   const sortedPhotos = useMemo(() => {
     const filtered = photos.filter((p) => {
       const loc = getLocationInfo(p.summit_id);
       if (activeMode === "peaks") return loc.type === "peak";
       if (activeMode === "countries") return loc.type === "country";
+      const cleanSummitId = p.summit_id?.split("::")[0];
       return (
         loc.type === "experience" ||
         p.summit_id?.startsWith("exp-") ||
         p.summit_id?.startsWith("custom-") ||
-        experienceRecords.some((r) => r.experience_id === p.summit_id || r.id === p.summit_id)
+        (cleanSummitId ? customExpIdSet.has(cleanSummitId) : false) ||
+        experienceRecords.some(
+          (r) =>
+            r.experience_id === p.summit_id ||
+            (cleanSummitId && r.experience_id === cleanSummitId) ||
+            r.id === p.summit_id
+        )
       );
     });
     return filtered.sort((a, b) => {
@@ -569,7 +581,7 @@ export function StatsModal({
       const timeB = new Date(b.taken_on || b.created_at || 0).getTime();
       return sortOrder === "desc" ? timeB - timeA : timeA - timeB;
     });
-  }, [photos, activeMode, experienceRecords, sortOrder]);
+  }, [photos, activeMode, experienceRecords, customExpIdSet, sortOrder]);
 
   const toggleRange = (id: string) =>
     setExpandedRanges((prev) => ({ ...prev, [id]: !prev[id] }));

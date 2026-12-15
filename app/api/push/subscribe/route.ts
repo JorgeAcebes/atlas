@@ -9,6 +9,27 @@ export function OPTIONS() {
   return corsPreflightResponse();
 }
 
+function isSafePushEndpoint(rawUrl: string): boolean {
+  if (!rawUrl || rawUrl.length > 2048) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    return false;
+  }
+  // Reject IPv6 addresses and raw IPv4 literals (private/loopback/link-local/metadata SSRF prevention)
+  if (host.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    return false;
+  }
+  return host.includes(".");
+}
+
 export async function POST(request: Request) {
   const guard = await guardAuthenticatedApi(request, { allowApiKey: false });
   if (!guard.ok) return guard.response;
@@ -31,7 +52,7 @@ export async function POST(request: Request) {
   const p256dh = typeof body?.keys?.p256dh === "string" ? body.keys.p256dh.trim() : "";
   const authSecret = typeof body?.keys?.auth === "string" ? body.keys.auth.trim() : "";
 
-  if (!endpoint.startsWith("https://") || !p256dh || !authSecret) {
+  if (!isSafePushEndpoint(endpoint) || !p256dh || !authSecret) {
     return problemResponse({
       status: 400,
       code: "invalid_push_subscription",

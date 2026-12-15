@@ -8,6 +8,7 @@ import { CompanionSelector } from "@/components/companion-selector";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { getLinkPlaceholders } from "@/lib/link-utils";
 import { precompressPhotoFile } from "@/lib/image-utils";
+import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import type { CompanionProfile } from "@/lib/companions";
 import { IconCamera, IconClose } from "./tracker-icons";
 import type { SelectedItem, SummitPhoto } from "./types";
@@ -77,9 +78,18 @@ interface RecordFormModalProps {
 
 const countriesIdSet = new Set(countries.map((c) => c.id));
 
+function toLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function parseDateValue(dateStr: string | null): Date | null {
   if (!dateStr || dateStr === "1900-01-01") return null;
-  const parsed = new Date(dateStr);
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? new Date(`${dateStr}T12:00:00`)
+    : new Date(dateStr);
   return isNaN(parsed.getTime()) ? null : parsed;
 }
 
@@ -168,13 +178,42 @@ export function RecordFormModal({
     if (initialDraft.locationName) setLocationName(initialDraft.locationName);
   }, [initialDraft.selectedLatLng, initialDraft.locationName]);
 
+  const locationWrapperRef = useRef<HTMLDivElement | null>(null);
+  const submitRef = useRef<() => void>(() => {});
+  const modalKeyStateRef = useRef({
+    saving: false,
+    hasNestedConfirm: false,
+  });
+  modalKeyStateRef.current = {
+    saving,
+    hasNestedConfirm: Boolean(pendingPhotoRemoval) || pendingLinkRemoval !== null,
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (pendingPhotoRemoval) {
+          setPendingPhotoRemoval(null);
+          return;
+        }
+        if (pendingLinkRemoval !== null) {
+          setPendingLinkRemoval(null);
+          return;
+        }
+        onClose();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        if (!modalKeyStateRef.current.saving && !modalKeyStateRef.current.hasNestedConfirm) {
+          e.preventDefault();
+          submitRef.current();
+        }
+      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, pendingPhotoRemoval, pendingLinkRemoval]);
 
   // Revoke preview blob URLs properly to avoid memory leaks
   const [filePreviews, setFilePreviews] = useState<string[]>([]);
@@ -192,7 +231,7 @@ export function RecordFormModal({
     : selected.id;
   const currentRecordDate = isDateUnknown
     ? "1900-01-01"
-    : climbDate?.toISOString().slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+    : climbDate ? toLocalIsoDate(climbDate) : toLocalIsoDate(new Date());
 
   const existingRecordPhotos = useMemo(() => {
     return photos.filter((p) => {
@@ -272,8 +311,8 @@ export function RecordFormModal({
 
   const buildSnapshot = (): RecordFormDraft => ({
     ...initialDraft,
-    climbDate: climbDate ? climbDate.toISOString().slice(0, 10) : null,
-    climbEndDate: climbEndDate ? climbEndDate.toISOString().slice(0, 10) : null,
+    climbDate: climbDate ? toLocalIsoDate(climbDate) : null,
+    climbEndDate: climbEndDate ? toLocalIsoDate(climbEndDate) : null,
     isDateUnknown,
     isEndDateEnabled,
     isDateModified,
@@ -291,9 +330,22 @@ export function RecordFormModal({
   });
 
   const handleSubmit = () => {
+    if (isSelectedExperience && (!selectedLatLng || selectedLatLng.lat === undefined)) {
+      onNotice("Debes situar la experiencia en el mapa o buscar una ubicación primero.");
+      locationWrapperRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      return;
+    }
+
+    const startIso = climbDate ? toLocalIsoDate(climbDate) : null;
+    const rawEndIso = climbEndDate ? toLocalIsoDate(climbEndDate) : null;
+    const clampedEndIso =
+      isEndDateEnabled && !isDateUnknown && startIso && rawEndIso && rawEndIso < startIso
+        ? startIso
+        : rawEndIso;
+
     onSave({
-      climbDate: climbDate ? climbDate.toISOString().slice(0, 10) : null,
-      climbEndDate: climbEndDate ? climbEndDate.toISOString().slice(0, 10) : null,
+      climbDate: startIso,
+      climbEndDate: clampedEndIso,
       isDateUnknown,
       isEndDateEnabled,
       originalAchievedOn: initialDraft.originalAchievedOn,
@@ -313,10 +365,14 @@ export function RecordFormModal({
       deletedRecordPhotoIds,
     });
   };
+  submitRef.current = handleSubmit;
 
   const isRecordExp = Boolean(isExp || isSelectedExperience);
   const linkPlaceholders = getLinkPlaceholders(isPeaks, isRecordExp);
-  const maxDateIso = new Date().toISOString().slice(0, 10);
+  const todayIso = toLocalIsoDate(new Date());
+  const yesterdayIso = toLocalIsoDate(new Date(Date.now() - 86400000));
+  const maxDateIso = todayIso;
+  const activeDateIso = !isDateUnknown && climbDate ? toLocalIsoDate(climbDate) : null;
 
   return (
     <div
@@ -328,6 +384,7 @@ export function RecordFormModal({
         className="record-dialog"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="record-dialog-title"
         style={{ overscrollBehavior: "contain" }}
       >
         <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar">
@@ -346,7 +403,9 @@ export function RecordFormModal({
               {getIconComponent(selected.iconName, 26)}
             </span>
           )}
-          <h2 style={{ margin: 0, fontSize: "1.35rem", lineHeight: "1.2" }}>{selected.title}</h2>
+          <h2 id="record-dialog-title" style={{ margin: 0, fontSize: "1.35rem", lineHeight: "1.2" }}>
+            {selected.title}
+          </h2>
         </div>
 
         {isSelectedExperience ? (
@@ -356,7 +415,7 @@ export function RecordFormModal({
         )}
 
         {isSelectedExperience && (
-          <div style={{ marginBottom: 16, zIndex: 50 }}>
+          <div ref={locationWrapperRef} style={{ marginBottom: 16, zIndex: 50 }}>
             <div style={{ marginBottom: 8 }}>
               <label className="field-label" style={{ display: "block", marginBottom: 4 }}>
                 Ubicación
@@ -463,9 +522,11 @@ export function RecordFormModal({
                 <label style={{ fontSize: "0.8em", color: "var(--muted)" }}>Comienzo</label>
                 <input
                   type="date"
-                  value={climbDate ? climbDate.toISOString().slice(0, 10) : ""}
+                  value={climbDate ? toLocalIsoDate(climbDate) : ""}
                   onChange={(e) => {
-                    setClimbDate(e.target.value ? new Date(e.target.value) : new Date());
+                    setClimbDate(
+                      e.target.value ? new Date(`${e.target.value}T12:00:00`) : new Date()
+                    );
                     setIsDateModified(true);
                   }}
                   max={maxDateIso}
@@ -496,12 +557,14 @@ export function RecordFormModal({
                 </div>
                 <input
                   type="date"
-                  value={climbEndDate ? climbEndDate.toISOString().slice(0, 10) : ""}
+                  value={climbEndDate ? toLocalIsoDate(climbEndDate) : ""}
                   onChange={(e) => {
-                    setClimbEndDate(e.target.value ? new Date(e.target.value) : new Date());
+                    setClimbEndDate(
+                      e.target.value ? new Date(`${e.target.value}T12:00:00`) : new Date()
+                    );
                     setIsDateModified(true);
                   }}
-                  min={climbDate ? climbDate.toISOString().slice(0, 10) : ""}
+                  min={climbDate ? toLocalIsoDate(climbDate) : ""}
                   max={maxDateIso}
                   style={{ padding: "0 12px", margin: 0, height: "35px", boxSizing: "border-box" }}
                 />
@@ -538,9 +601,11 @@ export function RecordFormModal({
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: 4 }}>
               <input
                 type="date"
-                value={climbDate ? climbDate.toISOString().slice(0, 10) : ""}
+                value={climbDate ? toLocalIsoDate(climbDate) : ""}
                 onChange={(e) => {
-                  setClimbDate(e.target.value ? new Date(e.target.value) : new Date());
+                  setClimbDate(
+                    e.target.value ? new Date(`${e.target.value}T12:00:00`) : new Date()
+                  );
                   setIsDateModified(true);
                 }}
                 max={maxDateIso}
@@ -573,6 +638,45 @@ export function RecordFormModal({
                 }}
               >
                 <IconClose style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+          )}
+
+          {!isEndDateEnabled && (
+            <div className="record-date-presets" role="group" aria-label="Atajos de fecha">
+              <button
+                type="button"
+                className={`record-date-preset-btn ${activeDateIso === todayIso ? "record-date-preset-btn--active" : ""}`}
+                onClick={() => {
+                  setIsDateUnknown(false);
+                  setClimbDate(new Date());
+                  setIsDateModified(true);
+                }}
+              >
+                Hoy
+              </button>
+              <button
+                type="button"
+                className={`record-date-preset-btn ${activeDateIso === yesterdayIso ? "record-date-preset-btn--active" : ""}`}
+                onClick={() => {
+                  setIsDateUnknown(false);
+                  setClimbDate(new Date(Date.now() - 86400000));
+                  setIsDateModified(true);
+                }}
+              >
+                Ayer
+              </button>
+              <button
+                type="button"
+                className={`record-date-preset-btn ${isDateUnknown ? "record-date-preset-btn--active" : ""}`}
+                onClick={() => {
+                  setIsDateUnknown(true);
+                  setClimbDate(null);
+                  setClimbEndDate(null);
+                  setIsDateModified(true);
+                }}
+              >
+                Sin fecha
               </button>
             </div>
           )}
@@ -644,14 +748,14 @@ export function RecordFormModal({
             {existingRecordPhotos.map((photo) => (
               <div key={`existing-${photo.id}`} style={{ position: "relative", display: "inline-block" }}>
                 <img
-                  src={photo.public_url}
+                  src={getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 160 })}
                   alt="preview guardada"
                   style={{
                     width: "48px",
                     height: "48px",
                     objectFit: "cover",
                     borderRadius: "4px",
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--line)",
                   }}
                 />
                 <button
@@ -692,7 +796,7 @@ export function RecordFormModal({
                       height: "48px",
                       objectFit: "cover",
                       borderRadius: "4px",
-                      border: "1px solid var(--border)",
+                      border: "1px solid var(--line)",
                     }}
                   />
                 )}
@@ -726,14 +830,14 @@ export function RecordFormModal({
             {galleryPhotosToAdd.map((p) => (
               <div key={`gallery-${p.id}`} style={{ position: "relative", display: "inline-block" }}>
                 <img
-                  src={p.public_url}
+                  src={getPhotoDisplayUrl(p.public_url, p.storage_path, { width: 160 })}
                   alt="preview galeria"
                   style={{
                     width: "48px",
                     height: "48px",
                     objectFit: "cover",
                     borderRadius: "4px",
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--line)",
                   }}
                 />
                 <button

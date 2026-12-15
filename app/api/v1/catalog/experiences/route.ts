@@ -19,7 +19,10 @@ export async function GET(request: Request) {
 
   try {
     const authRes = await authenticateApiRequest(request, { optional: true });
-    const auth = authRes.ok ? authRes.auth : null;
+    const auth =
+      authRes.ok && authRes.auth && authRes.auth.scopes.includes("read")
+        ? authRes.auth
+        : null;
 
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q");

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import { emitSignedOut, purgeLocalAtlasUserStorage } from "@/lib/events";
 
 interface DeleteAccountModalProps {
   isOpen: boolean;
@@ -80,11 +81,16 @@ export function DeleteAccountModal({
         throw new Error(result.error || "Error al eliminar la cuenta");
       }
 
-      // Cerrar sesión en el cliente y purgar almacenamiento local
-      await supabase.auth.signOut();
+      // Cerrar sesión en el cliente (best effort) y purgar almacenamiento local
+      try {
+        await supabase.auth.signOut({ scope: "local" });
+      } catch {
+        /* ignore post-deletion session revoke error */
+      }
+      purgeLocalAtlasUserStorage();
+      emitSignedOut();
       if (typeof window !== "undefined") {
         try {
-          localStorage.removeItem("app_user_profile");
           sessionStorage.clear();
         } catch {}
         window.location.href = "/";

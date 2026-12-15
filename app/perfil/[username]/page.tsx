@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { ProfileView } from "@/components/profile-view";
 import { resolveRecordMetadata } from "@/lib/record-metadata";
 import { getServerInitialProfileData } from "@/lib/profile-server";
@@ -57,7 +57,7 @@ export default async function UserProfilePage({ params, searchParams }: Props) {
       ? rawRecord[0]
       : undefined;
 
-  if (!supabase) return notFound();
+  if (!getSupabaseServerClient()) return notFound();
 
   const initialData = await getServerInitialProfileData(username);
 

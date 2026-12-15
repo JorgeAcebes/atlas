@@ -92,7 +92,7 @@ export function SocialTab({
   const [authOpen, setAuthOpen] = useState<"login" | "register" | false>(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(() =>
-    typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
+    isActive && typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const { showToast } = useUploadQueue();
@@ -129,14 +129,19 @@ export function SocialTab({
 
   useEffect(() => {
     setMounted(true);
+    if (!isActive) {
+      setStatsOpen(false);
+      return;
+    }
     const handleHash = () => setStatsOpen(window.location.hash === "#estadisticas");
+    handleHash();
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("popstate", handleHash);
     return () => {
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("popstate", handleHash);
     };
-  }, []);
+  }, [isActive]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -384,7 +389,7 @@ export function SocialTab({
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
-        onOpenProfile={() => setProfileOpen(true)}
+        onOpenProfile={() => (session ? setProfileOpen(true) : setAuthOpen("login"))}
         onOpenAuth={() => setAuthOpen("login")}
         onOpenInbox={() => setInboxOpen(true)}
       />

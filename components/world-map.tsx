@@ -20,7 +20,8 @@ import {
 } from "@/lib/leaflet-canvas-patch";
 import { fetchWorldGeo, getCachedWorldGeo, getLargestPolygonBounds } from "@/lib/geo-loader";
 import { FitWorld } from "@/lib/leaflet-bounds";
-import { getExperienceIcon, getWorldMarkerIcons } from "@/lib/leaflet-icons";
+import { clusterExperienceRecords } from "@/lib/experience-clustering";
+import { getExperienceClusterIcon, getExperienceIcon, getWorldMarkerIcons } from "@/lib/leaflet-icons";
 import {
   createTileRetryHandlers,
   HoverHighlightBridge,
@@ -150,6 +151,13 @@ function ExperienceMapClickListener({
   }, [onMapClick, selectingLocation]);
 
   useEffect(() => {
+    if (!selectingLocation && abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }, [selectingLocation]);
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
@@ -163,10 +171,13 @@ function ExperienceMapClickListener({
         abortRef.current = controller;
 
         fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=10`,
+          `/api/geocoding?type=reverse&lat=${encodeURIComponent(String(e.latlng.lat))}&lng=${encodeURIComponent(String(e.latlng.lng))}`,
           { signal: controller.signal }
         )
-          .then((res) => res.json())
+          .then((res) => {
+            if (!res.ok) throw new Error("Geocoding proxy error");
+            return res.json();
+          })
           .then((data) => {
             if (controller.signal.aborted) return;
             if (data.error) throw new Error("Nominatim error");
@@ -233,6 +244,7 @@ const CountryMarker = memo(function CountryMarker({
 function CountryMarkersLayer({
   showCountryMarkers,
   countriesWithCoords,
+  polygonCountryIds,
   diffMode,
   diffOnlyViewer,
   diffOnlyTarget,
@@ -244,6 +256,7 @@ function CountryMarkersLayer({
 }: {
   showCountryMarkers: boolean;
   countriesWithCoords: Country[];
+  polygonCountryIds: Set<string>;
   diffMode?: boolean;
   diffOnlyViewer?: Set<string>;
   diffOnlyTarget?: Set<string>;
@@ -290,11 +303,16 @@ function CountryMarkersLayer({
   }, []);
 
   const visibleCountries = useMemo(() => {
-    if (!showCountryMarkers || viewport.zoom < 6) return [];
-    if (!viewport.bounds) return countriesWithCoords;
-    const padded = viewport.bounds.pad(0.25);
-    return countriesWithCoords.filter((c) => c.coordinates && padded.contains(c.coordinates));
-  }, [showCountryMarkers, viewport, countriesWithCoords]);
+    if (!showCountryMarkers) return [];
+    const zoomOk = viewport.zoom >= 6;
+    const padded = viewport.bounds ? viewport.bounds.pad(0.25) : null;
+    return countriesWithCoords.filter((c) => {
+      if (!c.coordinates) return false;
+      const hasPolygon = polygonCountryIds.has(c.id);
+      if (hasPolygon && !zoomOk) return false;
+      return !padded || padded.contains(c.coordinates);
+    });
+  }, [showCountryMarkers, viewport, countriesWithCoords, polygonCountryIds]);
 
   if (visibleCountries.length === 0) {
     return null;
@@ -334,54 +352,130 @@ function ExperienceMarkersLayer({
   experiencesMode?: boolean;
 }) {
   const map = useMap();
-  const [bounds, setBounds] = useState<L.LatLngBounds | null>(() => {
+  const [viewport, setViewport] = useState<{ zoom: number; bounds: L.LatLngBounds | null }>(() => {
     try {
-      return map.getBounds();
+      return { zoom: map.getZoom() || 2, bounds: map.getBounds() };
     } catch {
-      return null;
+      return { zoom: 2, bounds: null };
     }
   });
 
-  const syncBounds = useCallback(() => {
-    if (experienceRecords.length <= 25) return;
+  const finiteRecords = useMemo(
+    () =>
+      (experienceRecords || []).filter(
+        (r) =>
+          !r?.is_wishlist &&
+          typeof r?.lat === "number" &&
+          typeof r?.lng === "number" &&
+          Number.isFinite(r.lat) &&
+          Number.isFinite(r.lng)
+      ),
+    [experienceRecords]
+  );
+
+  const syncViewport = useCallback(() => {
     try {
-      setBounds(map.getBounds());
+      const nextZoom = map.getZoom() || 2;
+      const nextBounds = map.getBounds();
+      setViewport((prev) => {
+        if (prev.zoom === nextZoom && finiteRecords.length <= 25) {
+          return prev;
+        }
+        return { zoom: nextZoom, bounds: nextBounds };
+      });
     } catch {
       /* ignore */
     }
-  }, [map, experienceRecords.length]);
+  }, [map, finiteRecords.length]);
 
   useMapEvents({
-    zoomend: syncBounds,
-    moveend: syncBounds,
+    zoomend: syncViewport,
+    moveend: syncViewport,
   });
 
   const visibleRecords = useMemo(() => {
     if (!experiencesMode || !experienceRecords.length) return [];
-    if (experienceRecords.length <= 25 || !bounds) return experienceRecords;
-    const padded = bounds.pad(0.25);
-    return experienceRecords.filter(
-      (r) => typeof r.lat === "number" && typeof r.lng === "number" && padded.contains([r.lat, r.lng])
-    );
-  }, [experiencesMode, experienceRecords, bounds]);
+    if (!finiteRecords.length) return [];
+    if (finiteRecords.length <= 25 || !viewport.bounds) return finiteRecords;
+    const padded = viewport.bounds.pad(0.25);
+    return finiteRecords.filter((r) => padded.contains([r.lat, r.lng]));
+  }, [experiencesMode, experienceRecords.length, finiteRecords, viewport.bounds]);
+
+  const clusteredMarkers = useMemo(() => {
+    if (visibleRecords.length === 0) return [];
+    try {
+      return clusterExperienceRecords(
+        visibleRecords,
+        (lat, lng) => map.project([lat, lng], viewport.zoom),
+        { zoom: viewport.zoom, radiusPx: 44, maxClusterZoom: 13 }
+      );
+    } catch {
+      return visibleRecords.map((r, idx) => ({
+        id: `exp-${r.id || idx}`,
+        lat: r.lat,
+        lng: r.lng,
+        count: 1,
+        records: [r],
+        bounds: [
+          [r.lat, r.lng],
+          [r.lat, r.lng],
+        ] as [[number, number], [number, number]],
+      }));
+    }
+  }, [visibleRecords, map, viewport.zoom]);
 
   return (
     <>
-      {visibleRecords.map((r, i) => (
-        <Marker
-          key={`exp-${r.id || i}`}
-          position={[r.lat, r.lng]}
-          icon={getExperienceIcon(r.icon_name)}
-          zIndexOffset={1000}
-          eventHandlers={{
-            click: () => {
-              if (experiencesMode && onExperienceClick) {
-                onExperienceClick(r);
-              }
-            },
-          }}
-        />
-      ))}
+      {clusteredMarkers.map((cluster) => {
+        if (cluster.count === 1) {
+          const r = cluster.records[0];
+          return (
+            <Marker
+              key={cluster.id}
+              position={[r.lat, r.lng]}
+              icon={getExperienceIcon(r.icon_name)}
+              zIndexOffset={1000}
+              eventHandlers={{
+                click: () => {
+                  if (experiencesMode && onExperienceClick) {
+                    onExperienceClick(r);
+                  }
+                },
+              }}
+            />
+          );
+        }
+
+        return (
+          <Marker
+            key={cluster.id}
+            position={[cluster.lat, cluster.lng]}
+            icon={getExperienceClusterIcon(cluster.count)}
+            zIndexOffset={1100}
+            title={`${cluster.count} experiencias en esta zona`}
+            eventHandlers={{
+              click: () => {
+                if (!experiencesMode) return;
+                const latSpan = Math.abs(cluster.bounds[1][0] - cluster.bounds[0][0]);
+                const lngSpan = Math.abs(cluster.bounds[1][1] - cluster.bounds[0][1]);
+                if (latSpan < 0.002 && lngSpan < 0.002) {
+                  if (map.getZoom() >= 13) {
+                    onExperienceClick?.(cluster.records[0]);
+                  } else {
+                    map.setView([cluster.lat, cluster.lng], 14, { animate: true });
+                  }
+                  return;
+                }
+                map.fitBounds(cluster.bounds, {
+                  padding: [64, 64],
+                  maxZoom: Math.min(15, Math.max(Math.round(map.getZoom()) + 3, 7)),
+                  animate: true,
+                });
+              },
+            }}
+          />
+        );
+      })}
     </>
   );
 }
@@ -485,18 +579,30 @@ export const WorldMap = memo(function WorldMap({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectingLocation, onCancelSelectingLocation]);
 
-  const searchItems = useMemo<SearchItem[]>(() => {
+  const { searchItems, polygonCountryIds } = useMemo<{
+    searchItems: SearchItem[];
+    polygonCountryIds: Set<string>;
+  }>(() => {
     const featureMap = new Map<string, any>();
+    const featureAreaMap = new Map<string, number>();
     if (geo) {
       for (const f of geo.features) {
         const country = resolveCountryFromFeature(f as any);
         if (country) {
-          featureMap.set(country.id, f);
+          const b = getLargestPolygonBounds(f);
+          const areaScore = b
+            ? Math.abs(b.getNorth() - b.getSouth()) * Math.abs(b.getEast() - b.getWest())
+            : 0;
+          const prevArea = featureAreaMap.get(country.id) ?? -1;
+          if (areaScore > prevArea) {
+            featureAreaMap.set(country.id, areaScore);
+            featureMap.set(country.id, f);
+          }
         }
       }
     }
 
-    return countriesWithCoords.map((c) => {
+    const items: SearchItem[] = countriesWithCoords.map((c) => {
       const f = featureMap.get(c.id);
       const bounds = f ? getLargestPolygonBounds(f) : undefined;
       return {
@@ -509,6 +615,11 @@ export const WorldMap = memo(function WorldMap({
         originalData: c,
       };
     });
+
+    return {
+      searchItems: items,
+      polygonCountryIds: new Set(featureMap.keys()),
+    };
   }, [geo]);
 
   const handleSearchSelect = useCallback((item: SearchItem) => {
@@ -975,6 +1086,7 @@ export const WorldMap = memo(function WorldMap({
       <CountryMarkersLayer
         showCountryMarkers={true}
         countriesWithCoords={countriesWithCoords}
+        polygonCountryIds={polygonCountryIds}
         diffMode={diffMode}
         diffOnlyViewer={diffOnlyViewer}
         diffOnlyTarget={diffOnlyTarget}

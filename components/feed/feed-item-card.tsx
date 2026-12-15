@@ -26,18 +26,24 @@ function ProgressiveFeedImg({
   src,
   alt,
   className,
+  containerClassName,
+  containerStyle,
   loading,
   fetchPriority,
   style,
   onClick,
+  children,
 }: {
   src: string;
   alt: string;
   className?: string;
+  containerClassName?: string;
+  containerStyle?: React.CSSProperties;
   loading: "eager" | "lazy";
   fetchPriority?: "high" | "low" | "auto";
   style?: React.CSSProperties;
   onClick?: () => void;
+  children?: React.ReactNode;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState(() => isImagePreloaded(src));
@@ -51,24 +57,31 @@ function ProgressiveFeedImg({
     }
   }, [src]);
 
+  const wrapperClass = loaded
+    ? containerClassName || undefined
+    : ["photo-shimmer", containerClassName].filter(Boolean).join(" ");
+
   return (
-    <img
-      ref={imgRef}
-      src={src}
-      alt={alt}
-      className={className}
-      loading={loading}
-      decoding="async"
-      {...(fetchPriority ? { fetchPriority } : {})}
-      onClick={onClick}
-      onLoad={() => setLoaded(true)}
-      onError={() => setLoaded(true)}
-      style={{
-        ...style,
-        opacity: loaded ? 1 : 0,
-        transition: loaded ? "opacity 160ms ease-out" : "none",
-      }}
-    />
+    <div className={wrapperClass} style={containerStyle}>
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        className={className}
+        loading={loading}
+        decoding="async"
+        {...(fetchPriority ? { fetchPriority } : {})}
+        onClick={onClick}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        style={{
+          ...style,
+          opacity: loaded ? 1 : 0,
+          transition: loaded ? "opacity 160ms ease-out" : "none",
+        }}
+      />
+      {children}
+    </div>
   );
 }
 
@@ -324,7 +337,7 @@ function FeedItemCardInner({
             >
               {item.profiles?.avatar_url ? (
                 <img
-                  src={getPhotoDisplayUrl(item.profiles.avatar_url)}
+                  src={getPhotoDisplayUrl(item.profiles.avatar_url, null, { width: 160 })}
                   alt={item.profiles.username}
                   loading={imgLoading}
                   decoding="async"
@@ -476,7 +489,7 @@ function FeedItemCardInner({
                     >
                       {comp.avatar_url ? (
                         <img
-                          src={getPhotoDisplayUrl(comp.avatar_url)}
+                          src={getPhotoDisplayUrl(comp.avatar_url, null, { width: 160 })}
                           alt={comp.username}
                           loading="lazy"
                           decoding="async"
@@ -495,7 +508,6 @@ function FeedItemCardInner({
 
         {photos.length > 0 && (
           <div
-            className="photo-shimmer"
             style={{
               position: "relative",
               width: "100%",
@@ -507,13 +519,20 @@ function FeedItemCardInner({
           >
             {photos.length === 1 ? (
               <ProgressiveFeedImg
-                src={photos[0].public_url}
+                src={getPhotoDisplayUrl(photos[0].public_url, photos[0].storage_path, { width: 800 })}
                 onClick={() => openLightbox(0)}
                 alt="Activity media"
                 className="feed-card-media"
                 loading={imgLoading}
                 fetchPriority={imgPriority}
-                style={{ width: "100%", height: "300px", objectFit: "cover", cursor: "pointer", display: "block" }}
+                containerStyle={{
+                  position: "relative",
+                  width: "100%",
+                  height: "300px",
+                  overflow: "hidden",
+                  backgroundColor: "rgba(92, 155, 125, 0.08)",
+                }}
+                style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
               />
             ) : photos.length === 3 ? (
               <div
@@ -527,9 +546,13 @@ function FeedItemCardInner({
                   width: "100%",
                 }}
               >
-                <div
-                  className="photo-shimmer"
-                  style={{
+                <ProgressiveFeedImg
+                  src={getPhotoDisplayUrl(photos[0].public_url, photos[0].storage_path, { width: 400 })}
+                  onClick={() => openLightbox(0)}
+                  alt=""
+                  loading={imgLoading}
+                  fetchPriority={imgPriority}
+                  containerStyle={{
                     gridRow: "1 / span 2",
                     gridColumn: "1",
                     position: "relative",
@@ -540,19 +563,15 @@ function FeedItemCardInner({
                     overflow: "hidden",
                     backgroundColor: "rgba(92, 155, 125, 0.05)",
                   }}
-                >
-                  <ProgressiveFeedImg
-                    src={photos[0].public_url}
-                    onClick={() => openLightbox(0)}
-                    alt=""
-                    loading={imgLoading}
-                    fetchPriority={imgPriority}
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
-                  />
-                </div>
-                <div
-                  className="photo-shimmer"
-                  style={{
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
+                />
+                <ProgressiveFeedImg
+                  src={getPhotoDisplayUrl(photos[1].public_url, photos[1].storage_path, { width: 400 })}
+                  onClick={() => openLightbox(1)}
+                  alt=""
+                  loading={imgLoading}
+                  fetchPriority={imgPriority}
+                  containerStyle={{
                     gridRow: "1",
                     gridColumn: "2",
                     position: "relative",
@@ -563,19 +582,15 @@ function FeedItemCardInner({
                     overflow: "hidden",
                     backgroundColor: "rgba(92, 155, 125, 0.05)",
                   }}
-                >
-                  <ProgressiveFeedImg
-                    src={photos[1].public_url}
-                    onClick={() => openLightbox(1)}
-                    alt=""
-                    loading={imgLoading}
-                    fetchPriority={imgPriority}
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
-                  />
-                </div>
-                <div
-                  className="photo-shimmer"
-                  style={{
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
+                />
+                <ProgressiveFeedImg
+                  src={getPhotoDisplayUrl(photos[2].public_url, photos[2].storage_path, { width: 400 })}
+                  onClick={() => openLightbox(2)}
+                  alt=""
+                  loading={imgLoading}
+                  fetchPriority={imgPriority}
+                  containerStyle={{
                     gridRow: "2",
                     gridColumn: "2",
                     position: "relative",
@@ -586,16 +601,8 @@ function FeedItemCardInner({
                     overflow: "hidden",
                     backgroundColor: "rgba(92, 155, 125, 0.05)",
                   }}
-                >
-                  <ProgressiveFeedImg
-                    src={photos[2].public_url}
-                    onClick={() => openLightbox(2)}
-                    alt=""
-                    loading={imgLoading}
-                    fetchPriority={imgPriority}
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
-                  />
-                </div>
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
+                />
               </div>
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", overflow: "hidden", width: "100%" }}>
@@ -603,10 +610,14 @@ function FeedItemCardInner({
                   const isLast = pIndex === 3;
                   const hasMore = photos.length > 4;
                   return (
-                    <div
+                    <ProgressiveFeedImg
                       key={photo.id || pIndex}
-                      className="photo-shimmer"
-                      style={{
+                      src={getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 400 })}
+                      onClick={() => openLightbox(pIndex)}
+                      alt=""
+                      loading={imgLoading}
+                      fetchPriority={imgPriority}
+                      containerStyle={{
                         position: "relative",
                         aspectRatio: "1",
                         width: "100%",
@@ -615,15 +626,8 @@ function FeedItemCardInner({
                         overflow: "hidden",
                         backgroundColor: "rgba(92, 155, 125, 0.05)",
                       }}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
                     >
-                      <ProgressiveFeedImg
-                        src={photo.public_url}
-                        onClick={() => openLightbox(pIndex)}
-                        alt=""
-                        loading={imgLoading}
-                        fetchPriority={imgPriority}
-                        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
-                      />
                       {isLast && hasMore && (
                         <div
                           onClick={() => openLightbox(pIndex)}
@@ -646,7 +650,7 @@ function FeedItemCardInner({
                           +{photos.length - 4}
                         </div>
                       )}
-                    </div>
+                    </ProgressiveFeedImg>
                   );
                 })}
               </div>

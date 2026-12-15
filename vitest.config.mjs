@@ -15,7 +15,7 @@ export default defineConfig({
     globals: true,
     testTimeout: 15000,
     include: ["tests/**/*.{test,spec}.{ts,tsx}"],
-    exclude: isDeepExplicit ? [] : ["tests/deep/**"],
+    exclude: isDeepExplicit ? ["tests/e2e/**"] : ["tests/deep/**", "tests/e2e/**"],
   },
   resolve: {
     alias: {

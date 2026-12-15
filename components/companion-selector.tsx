@@ -197,7 +197,7 @@ export function CompanionSelector({
                 >
                   {comp.avatar_url ? (
                     <img
-                      src={getPhotoDisplayUrl(comp.avatar_url)}
+                      src={getPhotoDisplayUrl(comp.avatar_url, null, { width: 160 })}
                       alt={comp.username}
                       style={{ width: "100%", height: "100%", objectFit: "cover" }}
                     />
@@ -555,7 +555,7 @@ export function CompanionSelector({
                       >
                         {follower.avatar_url ? (
                           <img
-                            src={getPhotoDisplayUrl(follower.avatar_url)}
+                            src={getPhotoDisplayUrl(follower.avatar_url, null, { width: 160 })}
                             alt={follower.username}
                             style={{ width: "100%", height: "100%", objectFit: "cover" }}
                           />

@@ -357,6 +357,7 @@ textarea:focus {
 
 /* ── Custom Toggle ─────────────────────── */
 .custom-toggle {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -368,7 +369,17 @@ textarea:focus {
 }
 
 .custom-toggle input {
-  display: none;
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.custom-toggle input:focus-visible + .toggle-switch {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
 }
 
 .toggle-switch {
@@ -399,6 +410,118 @@ textarea:focus {
 
 .custom-toggle input:checked+.toggle-switch::after {
   transform: translateX(16px);
+}
+
+/* ── Profile Settings Panels & Record Quick Presets ── */
+.profile-settings-group {
+  background: var(--sand, #f5f5f5);
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.profile-settings-subcard {
+  margin-top: 0.15rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: var(--paper, rgba(255, 255, 255, 0.9));
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.profile-settings-subcard--disabled {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.profile-settings-hint {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin: 0.15rem 0 0 0;
+  line-height: 1.15;
+}
+
+.profile-settings-input {
+  width: 100%;
+  padding: 0.35rem 0.5rem 0.35rem 1.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.profile-settings-at {
+  position: absolute;
+  left: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.mode-experiences .profile-settings-group {
+  background: #262738;
+  border: 1px solid #313244;
+}
+
+.mode-experiences .profile-settings-subcard {
+  background: #181825;
+  border-color: #313244;
+}
+
+.mode-experiences .profile-settings-input {
+  background: #181825;
+  border-color: #313244;
+  color: #f0f0f0;
+}
+
+.record-date-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.record-date-preset-btn {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.record-date-preset-btn:hover {
+  border-color: var(--pine);
+  color: var(--pine);
+}
+
+.record-date-preset-btn--active {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: #ffffff;
+}
+
+.mode-experiences .record-date-preset-btn {
+  background: #181825;
+  border-color: #313244;
+  color: #a6adc8;
+}
+
+.mode-experiences .record-date-preset-btn--active {
+  background: #cba6f7;
+  border-color: #cba6f7;
+  color: #11111b;
 }
 
 /* ── Toast ──────────────────────────────── */
@@ -547,6 +670,16 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.mode-experiences .toggle-switch::after {
+  background: #cdd6f4;
+}
+
+.mode-experiences .configuration-note {
+  background: rgba(250, 179, 135, 0.12);
+  border-color: rgba(250, 179, 135, 0.35);
+  color: #fab387;
 }
 
 .mode-experiences .install-prompt-dialog {
@@ -768,6 +901,12 @@ textarea:focus {
   animation: toastSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.mode-experiences .upload-queue-toast {
+  background: #1e1e2e;
+  border-color: #313244;
+  color: #f0f0f0;
+}
+
 .upload-queue-toast--exiting {
   animation: toastSlideDown 0.2s ease forwards;
   pointer-events: none;
@@ -907,6 +1046,12 @@ textarea:focus {
   border-radius: 50%;
   flex-shrink: 0;
   animation: uploadSpin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-queue-spinner {
+    animation-duration: 3s;
+  }
 }
 
 @keyframes uploadSpin {

@@ -1,4 +1,4 @@
-import { generateApiKey, normalizeRequestedScopes } from "@/lib/api-auth";
+import { generateApiKey, parseRequestedScopes } from "@/lib/api-auth";
 import {
   corsPreflightResponse,
   jsonResponse,
@@ -66,7 +66,17 @@ export async function POST(request: Request) {
     });
   }
 
-  const scopes = normalizeRequestedScopes(body?.scopes);
+  const scopes = parseRequestedScopes(body?.scopes);
+  if (!scopes) {
+    return problemResponse({
+      status: 400,
+      code: "invalid_scopes",
+      title: "Scopes inválidos",
+      detail: "El campo scopes debe ser un array no vacío con valores permitidos (read, records:write, photos:write).",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
 
   let expiresAt: string | null = null;
   if (body?.expires_in_days !== undefined && body?.expires_in_days !== null && body?.expires_in_days !== "") {
@@ -84,11 +94,13 @@ export async function POST(request: Request) {
     expiresAt = new Date(Date.now() + Math.floor(days) * 86_400_000).toISOString();
   }
 
+  const nowIso = new Date().toISOString();
   const { count: activeCount, error: countErr } = await guard.auth.supabase
     .from("api_keys")
     .select("id", { count: "exact", head: true })
     .eq("user_id", guard.auth.userId)
-    .is("revoked_at", null);
+    .is("revoked_at", null)
+    .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
 
   if (countErr) {
     return problemResponse({
@@ -145,6 +157,10 @@ export async function POST(request: Request) {
       key: inserted,
     },
     201,
-    guard.headers
+    {
+      ...guard.headers,
+      "Cache-Control": "no-store",
+      Pragma: "no-cache",
+    }
   );
 }

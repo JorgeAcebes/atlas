@@ -2,7 +2,7 @@
 
 import "./maps/collective-map.css";
 import L, { Path } from "leaflet";
-import { MapContainer, TileLayer, GeoJSON, Marker, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, GeoJSON, Marker, CircleMarker, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { countries, resolveCountryFromFeature } from "@/data/countries";
@@ -55,6 +55,8 @@ function CollectiveMarkers({
   collectiveData,
   experienceMarkers,
   uniquePeaks,
+  pointOnlyCountries,
+  getCountryStyle,
   onSelectSummit,
 }: {
   isPeaks: boolean;
@@ -62,6 +64,8 @@ function CollectiveMarkers({
   collectiveData: Map<string, CollectiveSummitData>;
   experienceMarkers: any[];
   uniquePeaks: { id: string; name: string; provinces: string[]; coordinates: [number, number]; altitude: number }[];
+  pointOnlyCountries: typeof countries;
+  getCountryStyle: (summitId: string) => { color: string; weight: number; fillColor: string; fillOpacity: number };
   onSelectSummit: (summit: SelectedCollectiveSummit) => void;
 }) {
   const map = useMap();
@@ -95,15 +99,56 @@ function CollectiveMarkers({
 
   const visibleExperiences = useMemo(() => {
     if (isPeaks || !showExperiences) return [];
-    if (!bounds) return experienceMarkers;
-    const padded = bounds.pad(0.25);
-    return experienceMarkers.filter(
-      (m) => typeof m.lat === "number" && typeof m.lng === "number" && padded.contains([m.lat, m.lng])
+    const finite = experienceMarkers.filter(
+      (m) =>
+        typeof m.lat === "number" &&
+        typeof m.lng === "number" &&
+        Number.isFinite(m.lat) &&
+        Number.isFinite(m.lng)
     );
+    if (!bounds) return finite;
+    const padded = bounds.pad(0.25);
+    return finite.filter((m) => padded.contains([m.lat, m.lng]));
   }, [isPeaks, showExperiences, experienceMarkers, bounds]);
 
   return (
     <>
+      {!isPeaks &&
+        pointOnlyCountries.map((c) => {
+          if (!c.coordinates) return null;
+          const data = collectiveData.get(c.id);
+          const count = data ? data.visitor_usernames.length : 0;
+          const style = getCountryStyle(c.id);
+          const statusClass =
+            count >= 3 ? "tooltip-done" : count > 0 ? "tooltip-wishlist" : "tooltip-todo";
+          return (
+            <CircleMarker
+              key={`point-${c.id}`}
+              center={c.coordinates}
+              radius={5}
+              pathOptions={style}
+              eventHandlers={{
+                click: () => {
+                  const visitors =
+                    data && data.visitor_usernames.length > 0
+                      ? data.visitor_usernames.map((username, i) => ({
+                          id: data.visitor_ids[i],
+                          username,
+                          avatar: data.visitor_avatars[i],
+                        }))
+                      : [];
+                  onSelectSummit({ id: c.id, name: c.name, visitors });
+                },
+              }}
+            >
+              <Tooltip direction="top" offset={[0, -6]} className={`summit-tooltip ${statusClass}`}>
+                {count > 0
+                  ? `${c.name} — ${count} ${count === 1 ? "visitante" : "visitantes"}`
+                  : c.name}
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
       {visiblePeaks.map((peak) => {
         const data = collectiveData.get(peak.id);
         const count = data ? data.visitor_usernames.length : 0;
@@ -169,7 +214,7 @@ function CollectiveMarkers({
             }}
           >
             <Tooltip direction="top" offset={[0, -16]} className="summit-tooltip tooltip-done">
-              {marker.profiles?.username} - {expName}
+              {marker.profiles?.username ? `${marker.profiles.username} - ${expName}` : expName}
             </Tooltip>
           </Marker>
         );
@@ -216,6 +261,8 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   const searchTimeoutRef = useRef<NodeJS.Timeout>(null);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentHoveredIdRef = useRef<string | null>(null);
+  const searchedIdRef = useRef<string | null>(null);
+  searchedIdRef.current = searchedId;
 
   useEffect(() => {
     if (isPeaks) {
@@ -420,12 +467,14 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       currentHoveredIdRef.current = null;
       const prevLayer = layerRefs.current.get(prevId);
       if (prevLayer) {
-        const style = getStyle(prevId);
+        const prevPeak = isPeaks ? peakByCode[prevId] : null;
+        const prevSummitId = prevPeak ? prevPeak.id : prevId;
+        const style = getStyle(prevSummitId);
         prevLayer.setStyle({ weight: style.weight, fillOpacity: style.fillOpacity });
         safeCloseTooltip(prevLayer);
       }
     }
-  }, [getStyle]);
+  }, [getStyle, isPeaks]);
 
   useEffect(() => {
     return () => {
@@ -490,7 +539,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       });
 
       pathLayer.on("mouseover", (e: L.LeafletMouseEvent) => {
-        if (searchedId === layerKey) return;
+        if (searchedIdRef.current === layerKey) return;
         const map = (pathLayer as any)._map;
         if (!map || map._isWheeling || map._animatingZoom || (map.dragging && map.dragging.moving())) return;
 
@@ -534,7 +583,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
           clearTimeout(hoverTimeoutRef.current);
           hoverTimeoutRef.current = null;
         }
-        if (searchedId === layerKey) return;
+        if (searchedIdRef.current === layerKey) return;
         if (layerKey === currentHoveredIdRef.current) {
           currentHoveredIdRef.current = null;
           const style = getStyle(summitId);
@@ -543,7 +592,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         }
       });
     },
-    [collectiveData, getStyle, isPeaks, searchedId]
+    [collectiveData, getStyle, isPeaks]
   );
 
   const onEachFeature = useCallback(
@@ -567,6 +616,28 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
     },
     [isPeaks, getVisitorCount, attachInteractiveHandlers]
   );
+
+  const { worldFeatureMap, pointOnlyCountries } = useMemo(() => {
+    const map = new Map<string, { feature: any; areaScore: number }>();
+    if (worldGeo) {
+      for (const f of worldGeo.features) {
+        const country = resolveCountryFromFeature(f as any);
+        if (!country) continue;
+        const b = getLargestPolygonBounds(f);
+        const areaScore = b
+          ? Math.abs(b.getNorth() - b.getSouth()) * Math.abs(b.getEast() - b.getWest())
+          : 0;
+        const prev = map.get(country.id);
+        if (!prev || areaScore > prev.areaScore) {
+          map.set(country.id, { feature: f, areaScore });
+        }
+      }
+    }
+    const missing = worldGeo
+      ? countries.filter((c) => Boolean(c.coordinates) && !map.has(c.id))
+      : [];
+    return { worldFeatureMap: map, pointOnlyCountries: missing };
+  }, [worldGeo]);
 
   const searchItems = useMemo<SearchItem[]>(() => {
     if (isPeaks) {
@@ -596,7 +667,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
 
     return countries.map((c) => {
       const count = getVisitorCount(c.id);
-      const feature = worldGeo?.features.find((f: any) => resolveCountryFromFeature(f)?.id === c.id);
+      const feature = worldFeatureMap.get(c.id)?.feature;
       return {
         id: c.id,
         name: c.name,
@@ -606,7 +677,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         bounds: feature ? getLargestPolygonBounds(feature) : undefined,
       };
     });
-  }, [isPeaks, getVisitorCount, spainGeo, worldGeo]);
+  }, [isPeaks, getVisitorCount, spainGeo, worldFeatureMap]);
 
   const handleSearchSelect = useCallback(
     (item: SearchItem) => {
@@ -795,6 +866,8 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
               collectiveData={collectiveData}
               experienceMarkers={experienceMarkers}
               uniquePeaks={uniquePeaks}
+              pointOnlyCountries={pointOnlyCountries}
+              getCountryStyle={getStyle}
               onSelectSummit={setSelectedSummit}
             />
 

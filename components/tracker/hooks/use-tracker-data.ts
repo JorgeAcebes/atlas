@@ -6,11 +6,12 @@ import { countries } from "@/data/countries";
 import { peaks } from "@/data/peaks";
 import { predefinedCategories, type ExperienceCategory } from "@/data/experiences";
 import type { CompanionProfile } from "@/lib/companions";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { preloadImages } from "@/lib/image-preloader";
 import { sortPhotosByTime } from "@/lib/image-utils";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { getPredefinedExperienceTotalCount, peakCodesById } from "@/lib/progress-utils";
-import { preloadSocialConnections } from "@/lib/social-cache";
+import { getInitialSocialData, preloadSocialConnections, type SocialData } from "@/lib/social-cache";
 import { supabase } from "@/lib/supabase";
 import { computeRecordsFingerprint, readJsonCache, scheduleLocalCacheWrite } from "@/lib/tracker-cache";
 import {
@@ -34,6 +35,39 @@ const cachedHiddenItemsByUser: Record<string, HiddenItem[]> = {};
 const cachedMyAscentsForComparison: Record<string, Ascent[]> = {};
 const cachedTrackerLastFetched: Record<string, number> = {};
 const TRACKER_CACHE_TTL = 60 * 1000;
+
+export function clearTrackerMemoryCache(): void {
+  for (const cache of [
+    cachedAscentsByUser,
+    cachedPhotosByUser,
+    cachedExperienceRecordsByUser,
+    cachedCustomExperiencesByUser,
+    cachedCustomCategoriesByUser,
+    cachedHiddenItemsByUser,
+    cachedMyAscentsForComparison,
+    cachedTrackerLastFetched,
+  ]) {
+    for (const key of Object.keys(cache)) {
+      delete cache[key];
+    }
+  }
+}
+
+export function getTrackerMemorySnapshot(userId: string) {
+  if (!userId || !cachedTrackerLastFetched[userId]) return null;
+  return {
+    ascents: cachedAscentsByUser[userId] || [],
+    experienceRecords: cachedExperienceRecordsByUser[userId] || [],
+    customExperiences: cachedCustomExperiencesByUser[userId] || [],
+    customCategories: cachedCustomCategoriesByUser[userId] || [],
+    hiddenItems: cachedHiddenItemsByUser[userId] || [],
+    lastFetched: cachedTrackerLastFetched[userId],
+  };
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearTrackerMemoryCache);
+}
 
 export const cachedTotalCounts: Record<string, number> = {
   peaks: 47,
@@ -218,29 +252,50 @@ export function useTrackerData({
     }
   }, [hiddenItems, targetId]);
 
-  // Fetch accepted following set for companion visibility
+  // Derive accepted following set from shared social cache without duplicate connections queries
   useEffect(() => {
-    if (!supabase || !session?.user?.id) return;
+    if (typeof window === "undefined" || !session?.user?.id) {
+      setUserFollowingSet(new Set());
+      return;
+    }
+
+    const uid = session.user.id;
+    const extractAcceptedFollowing = (data: SocialData): Set<string> => {
+      const ids = new Set<string>();
+      for (const [id, status] of Object.entries(data.connections)) {
+        if (status === "accepted") ids.add(id);
+      }
+      for (const p of data.following) {
+        if (data.connections[p.id] !== "pending") ids.add(p.id);
+      }
+      return ids;
+    };
+
+    const initial = getInitialSocialData(uid);
+    if (initial.lastFetched > 0) {
+      setUserFollowingSet(extractAcceptedFollowing(initial));
+    }
+
     let cancelled = false;
-    supabase
-      .from("connections")
-      .select("following_id")
-      .eq("follower_id", session.user.id)
-      .eq("status", "accepted")
-      .then(({ data }) => {
-        if (!cancelled && data) {
-          setUserFollowingSet(new Set(data.map((c: any) => c.following_id)));
-        }
-      });
+    const socialPromise = preloadSocialConnections(session.user.id);
+    socialPromise.then((data) => {
+      if (!cancelled && data) {
+        setUserFollowingSet(extractAcceptedFollowing(data));
+      }
+    });
+
+    const handlePreloaded = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.userId === uid && detail?.socialData) {
+        setUserFollowingSet(extractAcceptedFollowing(detail.socialData as SocialData));
+      }
+    };
+    window.addEventListener("atlas:social-preloaded", handlePreloaded);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("atlas:social-preloaded", handlePreloaded);
     };
-  }, [session?.user?.id]);
-
-  // Preload social connections cleanly
-  useEffect(() => {
-    if (typeof window === "undefined" || !session?.user?.id) return;
-    preloadSocialConnections(session.user.id);
   }, [session?.user?.id]);
 
   // Load companions for open record panel
@@ -553,7 +608,7 @@ export function useTrackerData({
       : selected.id;
     const urls = photos
       .filter((p) => p.summit_id === targetSummitId || p.summit_id === selected.id)
-      .map((p) => getPhotoDisplayUrl(p.public_url, p.storage_path));
+      .map((p) => getPhotoDisplayUrl(p.public_url, p.storage_path, { width: 400 }));
     preloadImages(urls, { maxConcurrent: 3, maxCount: 6 });
   }, [selected, photos]);
 
@@ -561,8 +616,8 @@ export function useTrackerData({
     if (typeof window === "undefined" || photos.length === 0) return;
     const timer = setTimeout(() => {
       preloadImages(
-        photos.slice(0, 12).map((p) => getPhotoDisplayUrl(p.public_url, p.storage_path)),
-        { maxConcurrent: 3, maxCount: 9 }
+        photos.slice(0, 12).map((p) => getPhotoDisplayUrl(p.public_url, p.storage_path, { width: 400 })),
+        { maxConcurrent: 3, maxCount: 6 }
       );
     }, 1500);
     return () => clearTimeout(timer);

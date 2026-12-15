@@ -36,19 +36,30 @@ export function isPushConfigured(): boolean {
   return getVapidConfig() !== null;
 }
 
+function sanitizePushFallbackTitle(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return cleaned || null;
+}
+
 function resolveItemTitle(
   itemKind: PushItemKind,
   itemId: string,
   fallbackTitle?: string | null
 ): string {
+  const safeFallback = sanitizePushFallbackTitle(fallbackTitle);
   if (itemKind === "country") {
-    return countriesById.get(itemId)?.name || fallbackTitle || itemId;
+    return countriesById.get(itemId)?.name || safeFallback || itemId;
   }
   if (itemKind === "peak") {
-    return peaksById.get(itemId)?.name || fallbackTitle || itemId;
+    return peaksById.get(itemId)?.name || safeFallback || itemId;
   }
   const baseId = itemId.includes("::") ? itemId.split("::")[0] : itemId;
-  return predefinedExpNameMap.get(baseId) || fallbackTitle || "una experiencia";
+  return predefinedExpNameMap.get(baseId) || safeFallback || "una experiencia";
 }
 
 export async function sendPushToUsers(options: {

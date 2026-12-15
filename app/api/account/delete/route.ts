@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { deleteR2Objects } from "@/lib/r2-storage";
+import { deleteR2Prefix } from "@/lib/r2-storage";
+import { authRateLimiter, getClientIp } from "@/lib/rate-limit";
 
 async function listAllUserStoragePaths(
   supabaseAdmin: any,
@@ -42,6 +43,20 @@ async function listAllUserStoragePaths(
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rateCheck = authRateLimiter.check(ip);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Demasiadas peticiones en poco tiempo. Espera unos minutos." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": Math.max(1, Math.ceil(rateCheck.resetMs / 1000)).toString(),
+          },
+        }
+      );
+    }
+
     const authHeader = request.headers.get("Authorization");
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -78,41 +93,9 @@ export async function POST(request: Request) {
       console.error("Error cleaning up user photos during account deletion:", storageErr);
     }
 
-    // Clean up Cloudflare R2 photos & avatar
+    // Clean up all Cloudflare R2 objects (photos & avatars) under user's prefix
     try {
-      const { data: userPhotos } = await supabaseAdmin
-        .from("summit_photos")
-        .select("storage_path")
-        .eq("user_id", user.id);
-
-      const r2Paths = (userPhotos || []).map((p: any) => p.storage_path).filter(Boolean);
-
-      const { data: userProfile } = await supabaseAdmin
-        .from("profiles")
-        .select("avatar_url")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (userProfile?.avatar_url) {
-        const cleanAvatarUrl = String(userProfile.avatar_url).split("?")[0];
-        const match = cleanAvatarUrl.match(
-          /(?:pub-[^/]+\.r2\.dev\/|\/api\/photos\/view\/|https?:\/\/[^/]+\/)?((?:[a-zA-Z0-9_-]+\/)+[^/?#]+)$/
-        );
-        const extracted = match ? match[1] : null;
-        const avatarPath =
-          extracted && extracted.startsWith(`${user.id}/`)
-            ? extracted
-            : cleanAvatarUrl.startsWith(`${user.id}/`)
-            ? cleanAvatarUrl
-            : null;
-        if (avatarPath && !r2Paths.includes(avatarPath)) {
-          r2Paths.push(avatarPath);
-        }
-      }
-
-      if (r2Paths.length > 0) {
-        await deleteR2Objects(r2Paths);
-      }
+      await deleteR2Prefix(`${user.id}/`);
     } catch (r2Err) {
       console.error("Error cleaning up user R2 photos during account deletion:", r2Err);
     }

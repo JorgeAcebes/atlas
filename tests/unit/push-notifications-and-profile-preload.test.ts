@@ -234,9 +234,9 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
     expect(topbarSrc).toContain('import("@/components/profile-settings")');
   });
 
-  it("public/sw.js keeps CACHE_VERSION = 'v14' and registers push + notificationclick listeners", () => {
+  it("public/sw.js keeps CACHE_VERSION = 'v15' and registers push + notificationclick listeners", () => {
     const swSrc = fs.readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain('CACHE_VERSION = "v14"');
+    expect(swSrc).toContain('CACHE_VERSION = "v15"');
     expect(swSrc).toContain('self.addEventListener("push"');
     expect(swSrc).toContain('self.addEventListener("notificationclick"');
   });

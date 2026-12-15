@@ -31,7 +31,7 @@ export function SelectablePhotoGrid({
   return (
     <div className="photo-grid">
       {photos.map((photo) => {
-        const publicUrl = getPhotoDisplayUrl(photo.public_url, photo.storage_path);
+        const publicUrl = getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 400 });
         if (!publicUrl) return null;
         const isUploading = Boolean(photo.id && photo.id.startsWith("uploading-"));
         const isSelected = !isUploading && selectedPhotoIds.includes(photo.id);
@@ -386,7 +386,7 @@ export function CompletedRecordCard({
                 >
                   {comp.avatar_url ? (
                     <img
-                      src={getPhotoDisplayUrl(comp.avatar_url)}
+                      src={getPhotoDisplayUrl(comp.avatar_url, null, { width: 160 })}
                       alt={comp.username}
                       loading="lazy"
                       decoding="async"

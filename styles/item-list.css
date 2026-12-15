@@ -657,6 +657,26 @@
   border-color: #c5b3da;
 }
 
+.mode-experiences .peak-list-item--wishlist {
+  background: rgba(249, 226, 175, 0.08);
+  border-color: rgba(249, 226, 175, 0.35);
+}
+
+.mode-experiences .peak-list-item--diff-only-me {
+  background: rgba(166, 227, 161, 0.12);
+  border-color: rgba(166, 227, 161, 0.45);
+}
+
+.mode-experiences .peak-list-item--diff-only-them {
+  background: rgba(243, 139, 168, 0.12);
+  border-color: rgba(243, 139, 168, 0.45);
+}
+
+.mode-experiences .peak-list-item--diff-both {
+  background: rgba(203, 166, 247, 0.12);
+  border-color: rgba(203, 166, 247, 0.4);
+}
+
 /* ── Peak List Controls: Filter Pills & Search Alignment ── */
 .peak-list-controls {
   display: flex !important;

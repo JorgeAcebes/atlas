@@ -716,6 +716,12 @@
   animation: shimmer 1.6s infinite linear;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .photo-shimmer {
+    animation: none;
+  }
+}
+
 .mode-experiences .photo-shimmer {
   background: linear-gradient(
     90deg,

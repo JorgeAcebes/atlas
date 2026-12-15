@@ -43,10 +43,13 @@ export function datesOverlap(
   endB: string | undefined | null
 ): boolean {
   if (!startA || !startB) return false;
-  const sA = startA.trim();
-  const eA = endA && endA.trim() !== "" ? endA.trim() : sA;
-  const sB = startB.trim();
-  const eB = endB && endB.trim() !== "" ? endB.trim() : sB;
+  const sA = startA.split("T")[0].trim();
+  const sB = startB.split("T")[0].trim();
+  if (!sA || !sB) return false;
+  const rawEA = endA && endA.trim() !== "" ? endA.split("T")[0].trim() : sA;
+  const rawEB = endB && endB.trim() !== "" ? endB.split("T")[0].trim() : sB;
+  const eA = rawEA < sA ? sA : rawEA;
+  const eB = rawEB < sB ? sB : rawEB;
   return sA <= eB && sB <= eA;
 }
 
@@ -132,6 +135,10 @@ export async function acceptTripInvitation(
     const invitationHasKnownDate = Boolean(
       invitation.start_date && invitation.start_date !== "1900-01-01"
     );
+    const safeEndDate =
+      invitation.end_date && invitation.end_date >= invitation.start_date
+        ? invitation.end_date
+        : null;
 
     // Match inviter's actual trip_group_id if their record already has one
     let effectiveTripGroupId = invitation.trip_group_id;
@@ -185,7 +192,7 @@ export async function acceptTripInvitation(
           .from("ascents")
           .update({
             trip_group_id: effectiveTripGroupId,
-            end_date: invitation.end_date || null,
+            end_date: safeEndDate,
           })
           .eq("id", existingExact.id);
       } else {
@@ -214,7 +221,7 @@ export async function acceptTripInvitation(
             .from("ascents")
             .update({
               achieved_on: invitation.start_date,
-              end_date: invitation.end_date || null,
+              end_date: safeEndDate,
               trip_group_id: effectiveTripGroupId,
               updated_at: new Date().toISOString(),
             })
@@ -238,7 +245,7 @@ export async function acceptTripInvitation(
               user_id: currentUserId,
               summit_id: invitation.item_id,
               achieved_on: invitation.start_date,
-              end_date: invitation.end_date || null,
+              end_date: safeEndDate,
               trip_group_id: effectiveTripGroupId,
               notes: null,
               is_wishlist: false,

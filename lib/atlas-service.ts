@@ -34,10 +34,33 @@ import {
   verifyUploadIntentToken,
 } from "@/lib/upload-intent-token";
 import { toAbsoluteDisplayUrl } from "@/lib/api-http";
+import { runInBackground } from "@/lib/background";
 import { isPushConfigured, notifyFollowersOfNewPost } from "@/lib/push-notifications";
 import type { AuthenticatedApiContext } from "@/lib/api-auth";
 
 export const MAX_PHOTOS_PER_RECORD = 4;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseOptionalCoord(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
+  return num;
+}
+
+function deriveConvertedStorageKey(originalKey: string, contentType: string): string {
+  const extByMime: Record<string, string> = {
+    "image/webp": "webp",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  };
+  const ext = extByMime[contentType] || "webp";
+  const lastSlash = originalKey.lastIndexOf("/");
+  const lastDot = originalKey.lastIndexOf(".");
+  const base = lastDot > lastSlash ? originalKey.slice(0, lastDot) : originalKey;
+  return `${base}.${ext}`;
+}
 
 export class AtlasServiceError extends Error {
   public readonly status: number;
@@ -385,7 +408,15 @@ export async function resolveTargetItem(
   }
 
   const subItems = Array.isArray(exp.subItems) ? exp.subItems : [];
-  if (subItems.length > 0 && subItemId) {
+  if (subItems.length > 0 && !subItemId) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "sub_item_required",
+      title: "Sub-item requerido",
+      detail: `La experiencia '${exp.id}' requiere especificar un 'sub_item_id' válido.`,
+      extra: { allowed_sub_items: subItems.map((s) => s.id) },
+    });
+  } else if (subItems.length > 0 && subItemId) {
     const validSub = subItems.find((s) => s.id === subItemId);
     if (!validSub) {
       throw new AtlasServiceError({
@@ -812,20 +843,24 @@ export async function upsertUserRecord(
       : null;
 
   if (target.itemType === "experience") {
-    const lat = input.lat !== undefined && input.lat !== null ? Number(input.lat) : null;
-    const lng = input.lng !== undefined && input.lng !== null ? Number(input.lng) : null;
+    const lat = parseOptionalCoord(input.lat);
+    const lng = parseOptionalCoord(input.lng);
+
+    if (
+      (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) ||
+      (lng !== null && (!Number.isFinite(lng) || lng < -180 || lng > 180))
+    ) {
+      throw new AtlasServiceError({
+        status: 400,
+        code: "coordinates_required",
+        title: "Coordenadas inválidas",
+        detail:
+          "Las coordenadas 'lat' (-90..90) y 'lng' (-180..180) deben ser números finitos válidos.",
+      });
+    }
 
     if (!isWishlist) {
-      if (
-        lat === null ||
-        lng === null ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng) ||
-        lat < -90 ||
-        lat > 90 ||
-        lng < -180 ||
-        lng > 180
-      ) {
+      if (lat === null || lng === null) {
         throw new AtlasServiceError({
           status: 400,
           code: "coordinates_required",
@@ -844,6 +879,15 @@ export async function upsertUserRecord(
         : null;
 
     if (input.record_id) {
+      if (!UUID_REGEX.test(input.record_id)) {
+        throw new AtlasServiceError({
+          status: 400,
+          code: "invalid_id",
+          title: "Identificador inválido",
+          detail: "record_id debe tener formato UUID válido.",
+        });
+      }
+
       const { data: updated, error } = await auth.supabase
         .from("experience_records")
         .update({
@@ -860,6 +904,7 @@ export async function upsertUserRecord(
         })
         .eq("id", input.record_id)
         .eq("user_id", auth.userId)
+        .eq("experience_id", target.baseId)
         .select()
         .maybeSingle();
 
@@ -905,13 +950,15 @@ export async function upsertUserRecord(
     }
 
     if (!isWishlist && isPushConfigured()) {
-      void notifyFollowersOfNewPost(auth.supabase, {
-        actorUserId: auth.userId,
-        itemKind: "experience",
-        itemId: target.baseId,
-        subItemId: target.subItemId,
-        title: target.title,
-      }).catch(() => {});
+      runInBackground(() =>
+        notifyFollowersOfNewPost(auth.supabase, {
+          actorUserId: auth.userId,
+          itemKind: "experience",
+          itemId: target.baseId,
+          subItemId: target.subItemId,
+          title: target.title,
+        })
+      );
     }
 
     return { target, record: inserted, created: true };
@@ -919,7 +966,7 @@ export async function upsertUserRecord(
 
   // Country or Peak ascent
   let existingAscentBefore: any = null;
-  if (!isWishlist && isPushConfigured()) {
+  if (!isWishlist) {
     const { data: existingRow } = await auth.supabase
       .from("ascents")
       .select("id")
@@ -967,16 +1014,18 @@ export async function upsertUserRecord(
       .match({ user_id: auth.userId, summit_id: target.baseId, is_wishlist: true });
 
     if (!existingAscentBefore && isPushConfigured()) {
-      void notifyFollowersOfNewPost(auth.supabase, {
-        actorUserId: auth.userId,
-        itemKind: target.itemType,
-        itemId: target.baseId,
-        title: target.title,
-      }).catch(() => {});
+      runInBackground(() =>
+        notifyFollowersOfNewPost(auth.supabase, {
+          actorUserId: auth.userId,
+          itemKind: target.itemType,
+          itemId: target.baseId,
+          title: target.title,
+        })
+      );
     }
   }
 
-  return { target, record: upserted, created: true };
+  return { target, record: upserted, created: isWishlist ? true : !existingAscentBefore };
 }
 
 async function countExistingRecordPhotos(
@@ -1016,13 +1065,16 @@ async function recordExistsForPhoto(
   if (target.itemType === "experience") {
     const query = supabase
       .from("experience_records")
-      .select("id")
+      .select("id, sub_item_id")
       .eq("user_id", userId)
       .eq("experience_id", target.baseId)
       .eq("achieved_on", takenOn)
       .eq("is_wishlist", false);
     const { data } = await query;
-    return Array.isArray(data) && data.length > 0;
+    if (!Array.isArray(data) || data.length === 0) return false;
+    return data.some((row: any) =>
+      target.subItemId ? row.sub_item_id === target.subItemId : !row.sub_item_id
+    );
   }
 
   const { data } = await supabase
@@ -1133,13 +1185,44 @@ export async function uploadUserPhotoBuffer(
   const caption = normalizeCaption(input.caption);
   const shotAt = normalizeShotAt(input.shot_at);
 
-  const hasCoords =
-    input.lat !== undefined &&
-    input.lat !== null &&
-    input.lng !== undefined &&
-    input.lng !== null &&
-    Number.isFinite(Number(input.lat)) &&
-    Number.isFinite(Number(input.lng));
+  if (input.auto_create_record === true && !auth.scopes.includes("records:write")) {
+    throw new AtlasServiceError({
+      status: 403,
+      code: "insufficient_scope",
+      title: "Permisos insuficientes",
+      detail: "Se requiere el scope 'records:write' para auto_create_record: true.",
+      resolution: "Establece auto_create_record: false o usa una clave con scope 'records:write'.",
+    });
+  }
+
+  const parsedLat = parseOptionalCoord(input.lat);
+  const parsedLng = parseOptionalCoord(input.lng);
+  if (
+    (parsedLat !== null && (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+    (parsedLng !== null && (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180))
+  ) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "coordinates_required",
+      title: "Coordenadas inválidas",
+      detail:
+        "Las coordenadas 'lat' (-90..90) y 'lng' (-180..180) deben ser números finitos válidos.",
+    });
+  }
+
+  const hasCoords = parsedLat !== null && parsedLng !== null;
+
+  const validatedEndDate = input.end_date ? normalizeDateInput(input.end_date, false) : null;
+  if (validatedEndDate && validatedEndDate < takenOn) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "invalid_date_range",
+      title: "Rango de fechas inválido",
+      detail: "end_date no puede ser anterior a taken_on.",
+    });
+  }
+  const validatedLink = normalizeOptionalLink(input.link);
+  const validatedLink2 = normalizeOptionalLink(input.link_2);
 
   if (target.itemType === "experience" && input.auto_create_record === true && !hasCoords) {
     throw new AtlasServiceError({
@@ -1242,10 +1325,9 @@ export async function uploadUserPhotoBuffer(
 
   let recordCreated = false;
   let createdRecord: any = null;
+  const canAutoCreate = auth.scopes.includes("records:write") && input.auto_create_record !== false;
   const shouldAutoCreate =
-    target.itemType === "experience"
-      ? input.auto_create_record !== false && hasCoords
-      : input.auto_create_record !== false;
+    canAutoCreate && (target.itemType === "experience" ? hasCoords : true);
 
   if (shouldAutoCreate) {
     const exists = await recordExistsForPhoto(
@@ -1259,14 +1341,14 @@ export async function uploadUserPhotoBuffer(
         summit_id: target.baseId,
         sub_item_id: target.subItemId,
         achieved_on: takenOn,
-        end_date: input.end_date,
+        end_date: validatedEndDate,
         notes: input.notes,
-        link: input.link,
+        link: validatedLink,
         link_name: input.link_name,
-        link_2: input.link_2,
+        link_2: validatedLink2,
         link_name_2: input.link_name_2,
-        lat: input.lat,
-        lng: input.lng,
+        lat: parsedLat,
+        lng: parsedLng,
         location_name: input.location_name,
         is_wishlist: false,
       });
@@ -1353,13 +1435,32 @@ export async function createPhotoUploadIntent(
     });
   }
 
-  const hasCoords =
-    input.lat !== undefined &&
-    input.lat !== null &&
-    input.lng !== undefined &&
-    input.lng !== null &&
-    Number.isFinite(Number(input.lat)) &&
-    Number.isFinite(Number(input.lng));
+  if (input.auto_create_record === true && !auth.scopes.includes("records:write")) {
+    throw new AtlasServiceError({
+      status: 403,
+      code: "insufficient_scope",
+      title: "Permisos insuficientes",
+      detail: "Se requiere el scope 'records:write' para auto_create_record: true.",
+      resolution: "Establece auto_create_record: false o usa una clave con scope 'records:write'.",
+    });
+  }
+
+  const parsedLat = parseOptionalCoord(input.lat);
+  const parsedLng = parseOptionalCoord(input.lng);
+  if (
+    (parsedLat !== null && (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+    (parsedLng !== null && (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180))
+  ) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "coordinates_required",
+      title: "Coordenadas inválidas",
+      detail:
+        "Las coordenadas 'lat' (-90..90) y 'lng' (-180..180) deben ser números finitos válidos.",
+    });
+  }
+
+  const hasCoords = parsedLat !== null && parsedLng !== null;
 
   if (target.itemType === "experience" && input.auto_create_record === true && !hasCoords) {
     throw new AtlasServiceError({
@@ -1370,6 +1471,18 @@ export async function createPhotoUploadIntent(
         "Para crear automáticamente un registro de experiencia debes indicar 'lat' y 'lng'.",
     });
   }
+
+  const endDate = input.end_date ? normalizeDateInput(input.end_date, false) : null;
+  if (endDate && endDate < takenOn) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "invalid_date_range",
+      title: "Rango de fechas inválido",
+      detail: "end_date no puede ser anterior a taken_on.",
+    });
+  }
+  const validatedLink = normalizeOptionalLink(input.link);
+  const validatedLink2 = normalizeOptionalLink(input.link_2);
 
   const existingCount = await countExistingRecordPhotos(
     auth.supabase,
@@ -1415,16 +1528,7 @@ export async function createPhotoUploadIntent(
     expiresInSeconds: 600,
   });
 
-  const endDate = input.end_date ? normalizeDateInput(input.end_date, false) : null;
-  if (endDate && endDate < takenOn) {
-    throw new AtlasServiceError({
-      status: 400,
-      code: "invalid_date_range",
-      title: "Rango de fechas inválido",
-      detail: "end_date no puede ser anterior a taken_on.",
-    });
-  }
-
+  const canAutoCreate = auth.scopes.includes("records:write") && input.auto_create_record !== false;
   const uploadToken = signUploadIntentToken({
     userId: auth.userId,
     storagePath: presigned.storagePath,
@@ -1436,19 +1540,17 @@ export async function createPhotoUploadIntent(
     caption: normalizeCaption(input.caption),
     shotAt: normalizeShotAt(input.shot_at),
     autoCreateRecord:
-      target.itemType === "experience"
-        ? input.auto_create_record !== false && hasCoords
-        : input.auto_create_record !== false,
+      canAutoCreate && (target.itemType === "experience" ? hasCoords : true),
     recordMeta: {
       notes: typeof input.notes === "string" ? input.notes.trim() || null : null,
       endDate,
-      link: normalizeOptionalLink(input.link),
+      link: validatedLink,
       linkName: typeof input.link_name === "string" ? input.link_name.trim() || null : null,
-      link2: normalizeOptionalLink(input.link_2),
+      link2: validatedLink2,
       linkName2:
         typeof input.link_name_2 === "string" ? input.link_name_2.trim() || null : null,
-      lat: hasCoords ? Number(input.lat) : null,
-      lng: hasCoords ? Number(input.lng) : null,
+      lat: hasCoords ? parsedLat : null,
+      lng: hasCoords ? parsedLng : null,
       locationName:
         typeof input.location_name === "string"
           ? input.location_name.trim() || null
@@ -1489,12 +1591,23 @@ export async function confirmPhotoUploadIntent(
 
   const payload = verified.payload;
 
-  // Prevent replay on an already confirmed upload
-  const { data: existingPhoto } = await auth.supabase
+  // Prevent replay on an already confirmed upload (check original & deterministic .webp converted key)
+  const deterministicWebpKey = deriveConvertedStorageKey(payload.storagePath, "image/webp");
+  const { data: existingPhotoOriginal } = await auth.supabase
     .from("summit_photos")
     .select("id")
     .eq("storage_path", payload.storagePath)
     .maybeSingle();
+
+  let existingPhoto = existingPhotoOriginal;
+  if (!existingPhoto && deterministicWebpKey !== payload.storagePath) {
+    const { data: existingPhotoConverted } = await auth.supabase
+      .from("summit_photos")
+      .select("id")
+      .eq("storage_path", deterministicWebpKey)
+      .maybeSingle();
+    existingPhoto = existingPhotoConverted;
+  }
 
   if (existingPhoto) {
     throw new AtlasServiceError({
@@ -1552,11 +1665,7 @@ export async function confirmPhotoUploadIntent(
         input.baseUrl
       );
     } else {
-      const target = await resolveTargetItem(
-        { summit_id: payload.summitId, sub_item_id: payload.subItemId },
-        auth
-      );
-      const newKey = `${auth.userId}/${target.folder}/${crypto.randomUUID()}-${optimized.cleanFileName}`;
+      const newKey = deriveConvertedStorageKey(payload.storagePath, optimized.contentType);
       const r2Res = await uploadToR2WithRetry({
         key: newKey,
         buffer: optimized.buffer,
@@ -1635,7 +1744,7 @@ export async function confirmPhotoUploadIntent(
 
   let recordCreated = false;
   let createdRecord: any = null;
-  if (payload.autoCreateRecord) {
+  if (payload.autoCreateRecord && auth.scopes.includes("records:write")) {
     const exists = await recordExistsForPhoto(
       auth.supabase,
       auth.userId,
@@ -1747,15 +1856,6 @@ export async function deleteUserPhoto(
     });
   }
 
-  if (existing.storage_path) {
-    await deleteR2Objects([existing.storage_path]).catch(() => {});
-    try {
-      await auth.supabase.storage.from("summit-photos").remove([existing.storage_path]);
-    } catch {
-      /* ignore legacy cleanup error */
-    }
-  }
-
   const { error: delErr } = await auth.supabase
     .from("summit_photos")
     .delete()
@@ -1769,6 +1869,15 @@ export async function deleteUserPhoto(
       title: "Error al eliminar foto",
       detail: delErr.message,
     });
+  }
+
+  if (existing.storage_path) {
+    await deleteR2Objects([existing.storage_path]).catch(() => {});
+    try {
+      await auth.supabase.storage.from("summit-photos").remove([existing.storage_path]);
+    } catch {
+      /* ignore legacy cleanup error */
+    }
   }
 
   return { deleted: true, photo_id: existing.id };

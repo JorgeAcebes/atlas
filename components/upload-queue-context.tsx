@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { precompressPhotoFile } from "@/lib/image-utils";
 import { seedPhotoServiceWorkerCache } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl, uploadPhotoBlobsBatch } from "@/lib/photo-client";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import type { SummitPhoto } from "@/components/tracker/types";
 
 export interface QueuedPhotoItem {
@@ -65,16 +66,23 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const handleSignedOutClear = useCallback(() => {
+    setJobs([]);
+    setNotices([]);
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     const timers = dismissTimersRef.current;
+    window.addEventListener(SIGNED_OUT_EVENT, handleSignedOutClear);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOutClear);
       Object.values(timers).forEach(clearTimeout);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (noticeExitTimerRef.current) clearTimeout(noticeExitTimerRef.current);
     };
-  }, []);
+  }, [handleSignedOutClear]);
 
   const clearToast = useCallback(() => {
     if (noticeTimerRef.current) {
@@ -167,13 +175,15 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
         );
       }
 
+      const { data: freshSessionData } = await supabase.auth.getSession();
+      const freshSession = freshSessionData?.session || job.session;
       const uploadResults = await uploadPhotoBlobsBatch({
         items: validItems.map((item, idx) => ({
           blob: compressedBlobs[idx],
           fileName: item.fileName,
         })),
         summitId: job.summitId,
-        session: job.session,
+        session: freshSession,
       });
 
       const rowsToInsert = uploadResults.map((res, idx) => ({

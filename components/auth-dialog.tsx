@@ -236,7 +236,11 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
                 placeholder="nombre@ejemplo.com"
               />
             </label>
-            {resetMessage && <p className="form-message">{resetMessage}</p>}
+            {resetMessage && (
+              <p className="form-message" aria-live="polite">
+                {resetMessage}
+              </p>
+            )}
             <button className="button button--green button--wide" disabled={resetBusy}>
               {resetBusy ? "Enviando…" : "Enviar enlace"}
             </button>
@@ -340,7 +344,11 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
               </div>
             )}
           </label>
-          {message && <p className="form-message">{message}</p>}
+          {message && (
+            <p className="form-message" aria-live="polite">
+              {message}
+            </p>
+          )}
           {isRegister && (
             <p
               style={{

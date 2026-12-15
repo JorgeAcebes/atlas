@@ -437,6 +437,14 @@ const MCP_PROMPTS = [
   },
 ];
 
+const MAX_MCP_BATCH_SIZE = 20;
+
+function parseOptionalFiniteNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
+  return num;
+}
+
 function toolSuccess(payload: unknown) {
   return {
     content: [
@@ -480,7 +488,10 @@ async function executeToolCall(
         optional: true,
         supabaseAdminOverride,
       });
-      const auth = optAuth.ok ? optAuth.auth : null;
+      const auth =
+        optAuth.ok && optAuth.auth && optAuth.auth.scopes.includes("read")
+          ? optAuth.auth
+          : null;
       const type = String(args.type || "all").toLowerCase();
       const q = typeof args.q === "string" ? args.q : undefined;
       const limit = typeof args.limit === "number" ? args.limit : 25;
@@ -598,8 +609,8 @@ async function executeToolCall(
           link_2: typeof args.link_2 === "string" ? args.link_2 : null,
           link_name_2: typeof args.link_name_2 === "string" ? args.link_name_2 : null,
           is_wishlist: Boolean(args.is_wishlist),
-          lat: args.lat !== undefined ? Number(args.lat) : null,
-          lng: args.lng !== undefined ? Number(args.lng) : null,
+          lat: parseOptionalFiniteNumber(args.lat),
+          lng: parseOptionalFiniteNumber(args.lng),
           location_name:
             typeof args.location_name === "string" ? args.location_name : null,
           record_id: typeof args.record_id === "string" ? args.record_id : null,
@@ -647,15 +658,15 @@ async function executeToolCall(
           caption: typeof args.caption === "string" ? args.caption : null,
           shot_at: typeof args.shot_at === "string" ? args.shot_at : null,
           auto_create_record:
-            args.auto_create_record === undefined ? true : Boolean(args.auto_create_record),
+            args.auto_create_record === undefined ? undefined : Boolean(args.auto_create_record),
           notes: typeof args.notes === "string" ? args.notes : null,
           end_date: typeof args.end_date === "string" ? args.end_date : null,
           link: typeof args.link === "string" ? args.link : null,
           link_name: typeof args.link_name === "string" ? args.link_name : null,
           link_2: typeof args.link_2 === "string" ? args.link_2 : null,
           link_name_2: typeof args.link_name_2 === "string" ? args.link_name_2 : null,
-          lat: args.lat !== undefined ? Number(args.lat) : null,
-          lng: args.lng !== undefined ? Number(args.lng) : null,
+          lat: parseOptionalFiniteNumber(args.lat),
+          lng: parseOptionalFiniteNumber(args.lng),
           location_name:
             typeof args.location_name === "string" ? args.location_name : null,
           baseUrl,
@@ -674,15 +685,15 @@ async function executeToolCall(
           caption: typeof args.caption === "string" ? args.caption : null,
           shot_at: typeof args.shot_at === "string" ? args.shot_at : null,
           auto_create_record:
-            args.auto_create_record === undefined ? true : Boolean(args.auto_create_record),
+            args.auto_create_record === undefined ? undefined : Boolean(args.auto_create_record),
           notes: typeof args.notes === "string" ? args.notes : null,
           end_date: typeof args.end_date === "string" ? args.end_date : null,
           link: typeof args.link === "string" ? args.link : null,
           link_name: typeof args.link_name === "string" ? args.link_name : null,
           link_2: typeof args.link_2 === "string" ? args.link_2 : null,
           link_name_2: typeof args.link_name_2 === "string" ? args.link_name_2 : null,
-          lat: args.lat !== undefined ? Number(args.lat) : null,
-          lng: args.lng !== undefined ? Number(args.lng) : null,
+          lat: parseOptionalFiniteNumber(args.lat),
+          lng: parseOptionalFiniteNumber(args.lng),
           location_name:
             typeof args.location_name === "string" ? args.location_name : null,
         });
@@ -696,9 +707,16 @@ async function executeToolCall(
         return toolSuccess(data);
       }
       case "update_photo_caption": {
+        if (args.caption === undefined) {
+          return toolError({
+            code: "invalid_arguments",
+            title: "Descripción requerida",
+            detail: "Debes proporcionar el campo 'caption' (string o null).",
+          });
+        }
         const data = await updateUserPhotoCaption(auth, {
           photo_id: String(args.photo_id || ""),
-          caption: args.caption === null ? null : String(args.caption || ""),
+          caption: args.caption === null ? null : String(args.caption),
           baseUrl,
         });
         return toolSuccess(data);
@@ -726,10 +744,11 @@ async function executeToolCall(
         extra: err.extra,
       });
     }
+    console.error("MCP tool execution error:", err);
     return toolError({
       code: "internal_error",
       title: "Error interno ejecutando herramienta MCP",
-      detail: err?.message || "Error inesperado.",
+      detail: "Error interno inesperado.",
     });
   }
 }
@@ -997,6 +1016,39 @@ export async function handleMcpPost(
         400,
         rateHeaders
       );
+    }
+
+    if (parsedBody.length > MAX_MCP_BATCH_SIZE) {
+      return jsonResponse(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32600,
+            message: `Invalid Request: JSON-RPC batch exceeds maximum of ${MAX_MCP_BATCH_SIZE} requests.`,
+          },
+        },
+        400,
+        rateHeaders
+      );
+    }
+
+    for (let i = 1; i < parsedBody.length; i++) {
+      const extraRate = mcpRateLimiter.check(ip);
+      if (!extraRate.success) {
+        return jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32029,
+              message: "Rate limit exceeded. Honor Retry-After before retrying.",
+            },
+          },
+          429,
+          buildRateLimitHeaders(extraRate)
+        );
+      }
     }
 
     const responses = (

@@ -186,7 +186,7 @@ export function SummitTracker({
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordDraft, setRecordDraft] = useState<RecordFormDraft>(EMPTY_RECORD_DRAFT);
   const [statsOpen, setStatsOpen] = useState(() =>
-    typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
+    isActive && typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
   );
   const [listFilter, setListFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -623,7 +623,10 @@ export function SummitTracker({
   }, [selected?.sub_item_id]);
 
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive) {
+      setStatsOpen(false);
+      return;
+    }
     const handleHashChange = () => {
       const hash = window.location.hash;
       if (hash === "#editor") return;
@@ -1324,7 +1327,7 @@ export function SummitTracker({
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
-        onOpenProfile={() => setProfileOpen(true)}
+        onOpenProfile={() => (session ? setProfileOpen(true) : setAuthOpen("login"))}
         onOpenAuth={() => setAuthOpen("login")}
       />
 

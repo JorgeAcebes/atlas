@@ -106,7 +106,7 @@ export function ConnectionsModal({
           >
             {profile.avatar_url ? (
               <img
-                src={getPhotoDisplayUrl(profile.avatar_url)}
+                src={getPhotoDisplayUrl(profile.avatar_url, null, { width: 160 })}
                 alt={profile.username}
                 loading="lazy"
                 decoding="async"

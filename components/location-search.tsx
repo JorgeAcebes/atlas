@@ -38,7 +38,11 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
   }, []);
 
   useEffect(() => {
-    if (value.trim().length < 3 || value === lastSelectedRef.current) {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      lastSelectedRef.current = "";
+    }
+    if (trimmed.length < 3 || value === lastSelectedRef.current) {
       setResults([]);
       setIsLoading(false);
       return;
@@ -48,7 +52,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
     const searchPlaces = async () => {
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/geocoding?q=${encodeURIComponent(value.trim())}`, {
+        const res = await fetch(`/api/geocoding?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
         });
         const data = await res.json();
@@ -72,7 +76,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
 
     const timeoutId = setTimeout(() => {
       searchPlaces();
-    }, 500);
+    }, 1050);
 
     return () => {
       clearTimeout(timeoutId);
@@ -95,14 +99,14 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
             width: '100%',
             padding: '10px 12px 10px 40px',
             borderRadius: '8px',
-            border: '1px solid var(--border)',
-            background: 'var(--background)',
-            color: 'var(--foreground)',
+            border: '1px solid var(--line)',
+            background: 'var(--surface)',
+            color: 'var(--ink)',
             outline: 'none',
           }}
         />
         {isLoading && (
-          <div style={{ position: 'absolute', right: 12, width: 16, height: 16, border: '2px solid var(--border)', borderTopColor: 'var(--pine)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+          <div style={{ position: 'absolute', right: 12, width: 16, height: 16, border: '2px solid var(--line)', borderTopColor: 'var(--pine)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
         )}
       </div>
 
@@ -114,9 +118,9 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
           right: 0,
           marginTop: 4,
           background: 'var(--paper)',
-          border: '1px solid var(--border)',
+          border: '1px solid var(--line)',
           borderRadius: 8,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
           zIndex: 9999,
           maxHeight: 250,
           overflowY: 'auto'
@@ -133,19 +137,22 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
                 gap: 12,
                 background: 'transparent',
                 border: 'none',
-                borderBottom: '1px solid var(--border)',
+                borderBottom: '1px solid var(--line)',
                 textAlign: 'left',
                 cursor: 'pointer',
-                color: 'var(--foreground)'
+                color: 'var(--ink)'
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--sand)')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               onClick={() => {
+                const lat = parseFloat(result.lat);
+                const lng = parseFloat(result.lon);
+                if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
                 const name = result.name || result.display_name.split(',')[0];
                 lastSelectedRef.current = name;
                 onChange(name);
                 setIsOpen(false);
-                onSelect(parseFloat(result.lat), parseFloat(result.lon), name);
+                onSelect(lat, lng, name);
               }}
             >
               <MapPin style={{ width: 16, height: 16, color: 'var(--pine)', marginTop: 2, flexShrink: 0 }} />

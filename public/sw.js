@@ -1,5 +1,5 @@
-const CACHE_VERSION = "v14";
-const CACHE_NAME = "atlas-cache-v14";
+const CACHE_VERSION = "v15";
+const CACHE_NAME = "atlas-cache-v15";
 const PHOTOS_CACHE = `atlas-photos-${CACHE_VERSION}`;
 const TILES_CACHE = `atlas-tiles-${CACHE_VERSION}`;
 
@@ -68,6 +68,16 @@ function isImmutableAsset(url) {
   );
 }
 
+function isStaticAssetPath(pathname) {
+  return (
+    pathname.startsWith("/_next/static/") ||
+    pathname.startsWith("/data/") ||
+    /\.(?:js|css|png|jpg|jpeg|webp|avif|gif|svg|ico|woff2?|ttf|eot|json|topojson|geojson)$/i.test(
+      pathname
+    )
+  );
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -79,18 +89,57 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never intercept Next.js RSC flight requests, prefetches, or dynamic profile/auth routes
+  if (
+    url.origin === self.location.origin &&
+    (url.searchParams.has("_rsc") ||
+      req.headers.get("RSC") === "1" ||
+      req.headers.get("Next-Router-Prefetch") === "1" ||
+      url.pathname.startsWith("/perfil/") ||
+      url.pathname.startsWith("/reset-password"))
+  ) {
+    return;
+  }
+
   // 1. Photos (/api/photos/view/* & optional R2 CDN): Cache-First + LRU bounded cache
   if (isPhotoUrl(url)) {
     event.respondWith(
-      caches.open(PHOTOS_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        if (cached) return cached;
-        const response = await fetch(req);
-        if (response && response.ok && response.status === 200) {
-          cache.put(req, response.clone()).then(() => trimCache(PHOTOS_CACHE, MAX_PHOTO_CACHE_ENTRIES));
+      (async () => {
+        try {
+          const cache = await caches.open(PHOTOS_CACHE);
+          const cached = await cache.match(req);
+          if (cached) return cached;
+
+          let response = await fetch(req);
+          if (
+            response &&
+            response.type !== "opaque" &&
+            !response.ok &&
+            response.status !== 404 &&
+            response.status !== 429 &&
+            response.status >= 500
+          ) {
+            try {
+              const retryRes = await fetch(req);
+              if (retryRes && retryRes.ok) response = retryRes;
+            } catch {
+              /* keep original error response */
+            }
+          }
+
+          if (response && response.ok && response.status === 200) {
+            event.waitUntil(
+              cache
+                .put(req, response.clone())
+                .then(() => trimCache(PHOTOS_CACHE, MAX_PHOTO_CACHE_ENTRIES))
+                .catch(() => {})
+            );
+          }
+          return response;
+        } catch {
+          return new Response("", { status: 503, statusText: "Offline" });
         }
-        return response;
-      })
+      })()
     );
     return;
   }
@@ -139,7 +188,7 @@ self.addEventListener("fetch", (event) => {
             response = await fetch(req);
           }
 
-          if (response && response.type !== "opaque" && !response.ok) {
+          if (response && response.type !== "opaque" && !response.ok && response.status !== 404 && response.status !== 429) {
             try {
               const retryRes = await fetch(req);
               if (retryRes && retryRes.ok) response = retryRes;
@@ -149,10 +198,12 @@ self.addEventListener("fetch", (event) => {
           }
 
           if (response && response.ok) {
-            cache
-              .put(cacheKey, response.clone())
-              .then(() => trimCache(TILES_CACHE, MAX_TILE_CACHE_ENTRIES))
-              .catch(() => {});
+            event.waitUntil(
+              cache
+                .put(cacheKey, response.clone())
+                .then(() => trimCache(TILES_CACHE, MAX_TILE_CACHE_ENTRIES))
+                .catch(() => {})
+            );
           }
           return response;
         } catch {
@@ -205,14 +256,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 5. Same-origin public static icons/assets: Stale-While-Revalidate
-  if (url.origin === self.location.origin) {
+  // 5. Same-origin public static icons/assets: Stale-While-Revalidate (never HTML/API/RSC routes)
+  if (url.origin === self.location.origin && isStaticAssetPath(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
             if (res && res.ok) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, res.clone()));
+              event.waitUntil(
+                caches
+                  .open(CACHE_NAME)
+                  .then((cache) => cache.put(req, res.clone()))
+                  .catch(() => {})
+              );
             }
             return res;
           })

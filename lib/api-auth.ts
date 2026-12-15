@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { runInBackground } from "./background";
 
 export type ApiScope = "read" | "photos:write" | "records:write";
 export const VALID_API_SCOPES: ApiScope[] = ["read", "photos:write", "records:write"];
@@ -57,6 +58,30 @@ export function normalizeRequestedScopes(input: unknown): ApiScope[] {
     )
   );
   return filtered.length > 0 ? filtered : [...VALID_API_SCOPES];
+}
+
+/**
+ * Strict scope parser for POST /api/v1/keys:
+ * - Omitted (`undefined` / `null`) defaults to all valid scopes.
+ * - Any non-array, empty array, or array containing an unknown/non-string scope returns `null` (400).
+ */
+export function parseRequestedScopes(input: unknown): ApiScope[] | null {
+  if (input === undefined || input === null) {
+    return [...VALID_API_SCOPES];
+  }
+  if (!Array.isArray(input) || input.length === 0) {
+    return null;
+  }
+  const result: ApiScope[] = [];
+  for (const item of input) {
+    if (typeof item !== "string" || !VALID_API_SCOPES.includes(item as ApiScope)) {
+      return null;
+    }
+    if (!result.includes(item as ApiScope)) {
+      result.push(item as ApiScope);
+    }
+  }
+  return result;
 }
 
 export function extractBearerToken(request: Request): string | null {
@@ -235,17 +260,15 @@ export async function authenticateApiRequest(
     }
 
     // Best-effort last_used_at audit update (never fail the request if this throws)
-    try {
+    runInBackground(async () => {
       const updatePromise = supabaseAdmin
         .from("api_keys")
         .update({ last_used_at: new Date().toISOString() })
         .eq("id", keyRow.id);
-      if (updatePromise && typeof updatePromise.then === "function") {
-        void Promise.resolve(updatePromise).catch(() => {});
+      if (updatePromise && typeof (updatePromise as PromiseLike<unknown>).then === "function") {
+        await updatePromise;
       }
-    } catch {
-      /* ignore non-critical timestamp update */
-    }
+    });
 
     return {
       ok: true,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { supabase } from "@/lib/supabase";
 import { SummitTracker } from "./summit-tracker";
@@ -24,6 +25,19 @@ type Profile = {
 const PROFILE_CACHE_TTL_MS = 60 * 1000;
 const profileCacheByUsername: Record<string, { profile: Profile; cachedAt: number }> = {};
 const trackerCacheByUserId: Record<string, InitialTrackerData> = {};
+
+export function clearProfileViewCache(): void {
+  for (const key of Object.keys(profileCacheByUsername)) {
+    delete profileCacheByUsername[key];
+  }
+  for (const key of Object.keys(trackerCacheByUserId)) {
+    delete trackerCacheByUserId[key];
+  }
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearProfileViewCache);
+}
 
 export function ProfileView({
   username,
@@ -215,7 +229,7 @@ export function ProfileView({
           >
             {loadingAvatarUrl ? (
               <img
-                src={getPhotoDisplayUrl(loadingAvatarUrl)}
+                src={getPhotoDisplayUrl(loadingAvatarUrl, null, { width: 160 })}
                 alt={username}
                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
               />

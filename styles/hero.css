@@ -1372,6 +1372,12 @@
   animation: profileSkeletonShimmer 1.4s infinite linear;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .profile-skeleton-shimmer {
+    animation: none;
+  }
+}
+
 .mode-experiences .profile-skeleton-shimmer {
   background: linear-gradient(90deg, #181825 25%, #262738 50%, #181825 75%);
   background-size: 200% 100%;

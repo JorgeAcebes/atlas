@@ -76,7 +76,7 @@ export function RankingTable({
                   <div className="ranking-avatar">
                     {entry.avatar_url ? (
                       <img
-                        src={getPhotoDisplayUrl(entry.avatar_url)}
+                        src={getPhotoDisplayUrl(entry.avatar_url, null, { width: 160 })}
                         alt={entry.username}
                         loading="lazy"
                         decoding="async"

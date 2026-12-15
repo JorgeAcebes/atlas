@@ -15,6 +15,42 @@ export function OPTIONS() {
   return corsPreflightResponse();
 }
 
+const NOTIFY_COOLDOWN_MS = 60_000;
+const recentNotifyTimestamps = new Map<string, number>();
+
+function checkNotifyCooldown(key: string): boolean {
+  const now = Date.now();
+  const prev = recentNotifyTimestamps.get(key);
+  if (prev !== undefined && now - prev < NOTIFY_COOLDOWN_MS) {
+    return false;
+  }
+  if (recentNotifyTimestamps.size > 1000) {
+    for (const [k, ts] of recentNotifyTimestamps.entries()) {
+      if (now - ts >= NOTIFY_COOLDOWN_MS) {
+        recentNotifyTimestamps.delete(k);
+      }
+    }
+  }
+  recentNotifyTimestamps.set(key, now);
+  return true;
+}
+
+function isItemIdValidForKind(itemKind: PushItemKind, itemId: string): boolean {
+  if (!itemId || itemId.length > 200) return false;
+  if (itemKind === "country") {
+    return itemId.startsWith("country-");
+  }
+  if (itemKind === "peak") {
+    return (
+      !itemId.startsWith("country-") &&
+      !itemId.startsWith("region-") &&
+      !itemId.startsWith("exp-") &&
+      !itemId.startsWith("custom-")
+    );
+  }
+  return !itemId.startsWith("country-") && !itemId.startsWith("region-");
+}
+
 function normalizeKind(raw: unknown): PushItemKind {
   if (raw === "peak" || raw === "peaks") return "peak";
   if (raw === "experience" || raw === "experiences") return "experience";
@@ -63,6 +99,17 @@ export async function POST(request: Request) {
     });
   }
 
+  if (!isItemIdValidForKind(itemKind, itemId)) {
+    return problemResponse({
+      status: 400,
+      code: "invalid_item_id",
+      title: "item_id inválido",
+      detail: "El formato de item_id no coincide con item_type.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
   if (event === "new_post") {
     // Verify the authenticated user actually owns a non-wishlist record for this item
     if (itemKind === "experience") {
@@ -91,6 +138,11 @@ export async function POST(request: Request) {
       }
     }
 
+    const notifyKey = `${guard.auth.userId}:new_post:${itemKind}:${itemId}`;
+    if (!checkNotifyCooldown(notifyKey)) {
+      return jsonResponse({ ok: true, skipped: true, throttled: true }, 200, guard.headers);
+    }
+
     const res = await notifyFollowersOfNewPost(guard.auth.supabase, {
       actorUserId: guard.auth.userId,
       itemKind,
@@ -103,6 +155,11 @@ export async function POST(request: Request) {
   }
 
   if (event === "shared_record") {
+    const notifyKey = `${guard.auth.userId}:shared_record:${itemKind}:${itemId}`;
+    if (!checkNotifyCooldown(notifyKey)) {
+      return jsonResponse({ ok: true, skipped: true, throttled: true }, 200, guard.headers);
+    }
+
     const companionIds = Array.isArray(body?.companion_ids)
       ? body.companion_ids.filter((id: unknown): id is string => typeof id === "string")
       : [];

@@ -48,9 +48,9 @@ export function RecordLinkBadge({
         textDecoration: "none",
         fontWeight: 500,
         padding: "4px 10px",
-        backgroundColor: "rgba(35, 78, 82, 0.05)",
+        backgroundColor: "color-mix(in srgb, var(--pine) 12%, transparent)",
         borderRadius: 16,
-        border: "1px solid rgba(35, 78, 82, 0.1)",
+        border: "1px solid color-mix(in srgb, var(--pine) 25%, transparent)",
         width: "fit-content",
       }}
     >

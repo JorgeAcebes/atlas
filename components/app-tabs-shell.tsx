@@ -104,13 +104,24 @@ function getInitialExperiencesMode(): boolean {
   return false;
 }
 
+function isConstrainedConnection(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (!conn) return false;
+  return Boolean(conn.saveData) || conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
+}
+
 function AppTabsShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const initialTab = getTabFromPath(pathname) || "map";
+  const routeTab = getTabFromPath(pathname);
+  const isMainRoute = routeTab !== null;
+  const initialTab = routeTab || "map";
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
-  const [visitedTabs, setVisitedTabs] = useState<Set<MainTab>>(() => new Set([initialTab]));
+  const [visitedTabs, setVisitedTabs] = useState<Set<MainTab>>(() =>
+    routeTab ? new Set([routeTab]) : new Set()
+  );
   const [sharedMode, setSharedMode] = useState<ChallengeMode>(() => (pathname === "/picos" ? "peaks" : "countries"));
   const [sharedExperiencesMode, setSharedExperiencesMode] = useState<boolean>(false);
   const [SocialTabComp, setSocialTabComp] = useState<SocialTabComponent | null>(() => resolvedSocialTab);
@@ -120,6 +131,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
   const sharedExperiencesRef = React.useRef<boolean>(sharedExperiencesMode);
   sharedExperiencesRef.current = sharedExperiencesMode;
   const navRequestIdRef = React.useRef(0);
+  const hasWarmedRef = React.useRef(false);
   const lastHashRef = React.useRef<string>(typeof window !== "undefined" ? window.location.hash : "");
 
   useEffect(() => {
@@ -147,13 +159,14 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!isMainRoute) return;
     setVisitedTabs((prev) => {
       if (prev.has(activeTab)) return prev;
       const next = new Set(prev);
       next.add(activeTab);
       return next;
     });
-  }, [activeTab]);
+  }, [activeTab, isMainRoute]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -166,6 +179,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!isMainRoute) return;
     let cancelled = false;
     if (activeTab === "social" && !SocialTabComp) {
       void loadSocialTab()
@@ -183,15 +197,18 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, SocialTabComp, RankingTabComp]);
+  }, [isMainRoute, activeTab, SocialTabComp, RankingTabComp]);
 
   // Pre-warm lazy tab JS bundles & background caches on idle without mounting hidden component trees
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !isMainRoute || hasWarmedRef.current) return;
+    if (isConstrainedConnection()) return;
     let cancelled = false;
     const warmChunks = () => {
-      if (cancelled) return;
-      if (initialTab !== "social") {
+      if (cancelled || hasWarmedRef.current) return;
+      hasWarmedRef.current = true;
+      const currentTab = activeTabRef.current;
+      if (currentTab !== "social") {
         void loadSocialTab()
           .then((Comp) => {
             if (!cancelled) setSocialTabComp(() => Comp);
@@ -204,7 +221,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
           })
         );
       }
-      if (initialTab !== "ranking") {
+      if (currentTab !== "ranking") {
         void loadRankingTab()
           .then((Comp) => {
             if (!cancelled) setRankingTabComp(() => Comp);
@@ -214,7 +231,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
           m.prefetchRankingInBackground?.(sharedModeRef.current)
         );
       }
-      if (initialTab === "map") {
+      if (currentTab === "map") {
         if (sharedModeRef.current === "countries") {
           void import("@/components/spain-map");
           void import("@/lib/geo-loader").then((m) => m.fetchSpainGeo().catch(() => {}));
@@ -226,28 +243,38 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       void import("@/components/profile-settings").catch(() => {});
     };
     if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(warmChunks, { timeout: 600 });
+      const id = window.requestIdleCallback(warmChunks, { timeout: 2000 });
       return () => {
         cancelled = true;
         window.cancelIdleCallback(id);
       };
     }
-    const timer = setTimeout(warmChunks, 400);
+    const timer = setTimeout(warmChunks, 1500);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialTab]);
+  }, [isMainRoute]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || activeTab === "social") return;
-    void import("@/components/feed-tab").then((m) =>
-      m.prefetchFeedInBackground?.({
-        mode: sharedMode,
-        experiencesMode: sharedExperiencesMode,
-      })
-    );
-  }, [activeTab, sharedMode, sharedExperiencesMode]);
+    if (
+      typeof window === "undefined" ||
+      !isMainRoute ||
+      activeTab === "social" ||
+      isConstrainedConnection()
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void import("@/components/feed-tab").then((m) =>
+        m.prefetchFeedInBackground?.({
+          mode: sharedMode,
+          experiencesMode: sharedExperiencesMode,
+        })
+      );
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [isMainRoute, activeTab, sharedMode, sharedExperiencesMode]);
 
   useEffect(() => {
     if (isPopStateRef.current) return;
@@ -259,8 +286,6 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       setSharedMode(m);
     }
   }, [pathname]);
-
-  const isMainRoute = getTabFromPath(pathname) !== null;
 
   const historyScrollPositions = React.useRef<Map<string, number>>(new Map());
   const isPopStateRef = React.useRef(false);

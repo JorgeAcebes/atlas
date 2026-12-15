@@ -388,7 +388,7 @@ export function InboxModal({
         aria-labelledby="inbox-modal-title"
         onClick={(e) => e.stopPropagation()}
         style={{
-          backgroundColor: "var(--card-bg, #fff)",
+          backgroundColor: "var(--paper, #faf8f1)",
           color: "var(--ink, #1f2937)",
           borderRadius: "14px",
           width: "100%",
@@ -400,7 +400,7 @@ export function InboxModal({
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.4)",
           overflow: "hidden",
           position: "relative",
-          border: "1px solid var(--border, #e5e7eb)",
+          border: "1px solid var(--line, #e5e7eb)",
           animation: "fadeScale 0.2s ease",
         }}
       >
@@ -408,7 +408,7 @@ export function InboxModal({
         <div
           style={{
             padding: "16px 20px",
-            borderBottom: "1px solid var(--border, #e5e7eb)",
+            borderBottom: "1px solid var(--line, #e5e7eb)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -478,7 +478,7 @@ export function InboxModal({
               display: "flex",
               alignItems: "center",
               gap: "8px",
-              borderBottom: "1px solid var(--border, #e5e7eb)",
+              borderBottom: "1px solid var(--line, #e5e7eb)",
             }}
           >
             <AlertCircle size={16} />
@@ -495,7 +495,7 @@ export function InboxModal({
               style={{
                 padding: "9px 16px",
                 backgroundColor: "rgba(36, 95, 82, 0.06)",
-                borderBottom: "1px solid var(--border, #e5e7eb)",
+                borderBottom: "1px solid var(--line, #e5e7eb)",
                 display: "flex",
                 alignItems: "center",
                 gap: "10px",
@@ -707,7 +707,7 @@ export function InboxModal({
                       >
                         {follower?.avatar_url ? (
                           <img
-                            src={getPhotoDisplayUrl(follower.avatar_url)}
+                            src={getPhotoDisplayUrl(follower.avatar_url, null, { width: 160 })}
                             alt={follower.username}
                             style={{ width: "100%", height: "100%", objectFit: "cover" }}
                           />
@@ -742,8 +742,8 @@ export function InboxModal({
                         style={{
                           padding: "6px 14px",
                           borderRadius: "6px",
-                          border: "1px solid var(--border, #d1d5db)",
-                          background: "#fff",
+                          border: "1px solid var(--line, #d1d5db)",
+                          background: "var(--surface, #fff)",
                           color: "var(--muted, #6b7280)",
                           fontSize: "12px",
                           fontWeight: 600,
@@ -832,7 +832,7 @@ export function InboxModal({
                     >
                       {inviter?.avatar_url ? (
                         <img
-                          src={getPhotoDisplayUrl(inviter.avatar_url)}
+                          src={getPhotoDisplayUrl(inviter.avatar_url, null, { width: 160 })}
                           alt={inviter.username}
                           style={{ width: "100%", height: "100%", objectFit: "cover" }}
                         />
@@ -874,8 +874,8 @@ export function InboxModal({
                       style={{
                         padding: "6px 14px",
                         borderRadius: "6px",
-                        border: "1px solid var(--border, #d1d5db)",
-                        background: "#fff",
+                        border: "1px solid var(--line, #d1d5db)",
+                        background: "var(--surface, #fff)",
                         color: "var(--muted, #6b7280)",
                         fontSize: "12px",
                         fontWeight: 600,

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { preloadImages } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
 
 export type RankingEntry = {
@@ -22,11 +23,89 @@ export type ModeFilter = "countries" | "peaks";
 
 const globalRankingCache: Record<string, RankingEntry[]> = {};
 const globalRankingLastFetched: Record<string, number> = {};
+const inFlightRankingRequests: Record<string, Promise<RankingEntry[] | null> | undefined> = {};
 const cachedRankingCount: Record<ModeFilter, number | null> = {
   countries: null,
   peaks: null,
 };
 const RANKING_CACHE_TTL = 60 * 1000;
+
+export function clearRankingMemoryCache(): void {
+  for (const key of Object.keys(globalRankingCache)) {
+    delete globalRankingCache[key];
+  }
+  for (const key of Object.keys(globalRankingLastFetched)) {
+    delete globalRankingLastFetched[key];
+  }
+  for (const key of Object.keys(inFlightRankingRequests)) {
+    delete inFlightRankingRequests[key];
+  }
+  cachedRankingCount.countries = null;
+  cachedRankingCount.peaks = null;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(SIGNED_OUT_EVENT, clearRankingMemoryCache);
+}
+
+async function fetchRankingDedup(
+  mode: ModeFilter,
+  scope: ScopeFilter,
+  userId?: string | null
+): Promise<RankingEntry[] | null> {
+  if (!supabase) return null;
+  const cacheKey = `${mode}-${scope}-${userId || "anon"}`;
+  const sharedAllKey = scope === "all" ? `${mode}-all-anon` : cacheKey;
+  const requestKey = scope === "all" ? sharedAllKey : cacheKey;
+
+  const existing = inFlightRankingRequests[requestKey];
+  if (existing) {
+    const sharedResult = await existing;
+    if (sharedResult) {
+      globalRankingCache[cacheKey] = sharedResult;
+      globalRankingLastFetched[cacheKey] = Date.now();
+    }
+    return sharedResult;
+  }
+
+  const promise = (async (): Promise<RankingEntry[] | null> => {
+    try {
+      const { data, error } = await supabase.rpc("get_user_ranking", {
+        p_summit_ids: null,
+        p_following_only: scope === "following",
+        p_follower: userId || null,
+        p_mode: mode,
+      });
+      if (error || !data) return null;
+      // Strictly count participants with > 0 registered records (excludes is_test inside SQL RPC)
+      const result = ((data as RankingEntry[]) || []).filter((e) => e.ascents_count > 0);
+      const fetchedAt = Date.now();
+      globalRankingCache[cacheKey] = result;
+      globalRankingLastFetched[cacheKey] = fetchedAt;
+      if (scope === "all") {
+        globalRankingCache[sharedAllKey] = result;
+        globalRankingLastFetched[sharedAllKey] = fetchedAt;
+        cachedRankingCount[mode] = result.length;
+      }
+
+      const avatarUrls = result
+        .slice(0, 20)
+        .map((e) => (e.avatar_url ? getPhotoDisplayUrl(e.avatar_url, null, { width: 160 }) : ""))
+        .filter(Boolean);
+      if (avatarUrls.length > 0) {
+        preloadImages(avatarUrls, { maxConcurrent: 3, maxCount: 20 });
+      }
+      return result;
+    } catch {
+      return null;
+    } finally {
+      delete inFlightRankingRequests[requestKey];
+    }
+  })();
+
+  inFlightRankingRequests[requestKey] = promise;
+  return promise;
+}
 
 /**
  * Warms global ranking cache and top-20 explorer avatars during idle time before opening Ranking.
@@ -46,31 +125,7 @@ export async function prefetchRankingInBackground(
     return;
   }
 
-  try {
-    const { data, error } = await supabase.rpc("get_user_ranking", {
-      p_summit_ids: null,
-      p_following_only: false,
-      p_follower: null,
-      p_mode: mode,
-    });
-    if (error || !data) return;
-    const result = ((data as RankingEntry[]) || []).filter((e) => e.ascents_count > 0);
-    globalRankingCache[cacheKey] = result;
-    globalRankingCache[sharedAllKey] = result;
-    globalRankingLastFetched[cacheKey] = Date.now();
-    globalRankingLastFetched[sharedAllKey] = globalRankingLastFetched[cacheKey];
-    cachedRankingCount[mode] = result.length;
-
-    const avatarUrls = result
-      .slice(0, 20)
-      .map((e) => (e.avatar_url ? getPhotoDisplayUrl(e.avatar_url) : ""))
-      .filter(Boolean);
-    if (avatarUrls.length > 0) {
-      preloadImages(avatarUrls, { maxConcurrent: 3, maxCount: 20 });
-    }
-  } catch {
-    /* ignore idle prefetch failures */
-  }
+  await fetchRankingDedup(mode, "all", userId);
 }
 
 export function useRankingData({
@@ -100,12 +155,14 @@ export function useRankingData({
   });
 
   useEffect(() => {
+    if (!supabase) return;
     let ignore = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     async function fetchRanking(isBackground = false) {
       if (!supabase) return;
-      const cacheKey = `${mode}-${scope}-${session?.user?.id || "anon"}`;
+      const userId = session?.user?.id || null;
+      const cacheKey = `${mode}-${scope}-${userId || "anon"}`;
       const sharedAllKey = scope === "all" ? `${mode}-all-anon` : cacheKey;
       const effectiveCached = globalRankingCache[cacheKey] || globalRankingCache[sharedAllKey];
       const effectiveLastFetched =
@@ -125,32 +182,19 @@ export function useRankingData({
       const prefetchOtherMode = () => {
         const otherMode: ModeFilter = mode === "countries" ? "peaks" : "countries";
         const canPrefetchOther = otherMode === "peaks" ? enablePeaks : enableCountries;
-        const otherKey = `${otherMode}-${scope}-${session?.user?.id || "anon"}`;
+        const otherKey = `${otherMode}-${scope}-${userId || "anon"}`;
         const otherSharedKey = scope === "all" ? `${otherMode}-all-anon` : otherKey;
-        if (!canPrefetchOther || globalRankingCache[otherKey] || globalRankingCache[otherSharedKey] || !supabase) return;
-
-        Promise.resolve(
-          supabase.rpc("get_user_ranking", {
-            p_summit_ids: null,
-            p_following_only: scope === "following",
-            p_follower: session?.user?.id || null,
-            p_mode: otherMode,
-          })
-        )
-          .then(({ data }) => {
-            if (data && !ignore) {
-              // Strictly count participants with > 0 registered records (excludes is_test inside SQL RPC)
-              const res = ((data as RankingEntry[]) || []).filter((e) => e.ascents_count > 0);
-              globalRankingCache[otherKey] = res;
-              globalRankingLastFetched[otherKey] = Date.now();
-              if (scope === "all") {
-                globalRankingCache[otherSharedKey] = res;
-                globalRankingLastFetched[otherSharedKey] = globalRankingLastFetched[otherKey];
-                cachedRankingCount[otherMode] = res.length;
-              }
-            }
-          })
-          .catch(() => {});
+        const otherLastFetched =
+          globalRankingLastFetched[otherKey] || globalRankingLastFetched[otherSharedKey] || 0;
+        if (
+          !canPrefetchOther ||
+          ((globalRankingCache[otherKey] || globalRankingCache[otherSharedKey]) &&
+            Date.now() - otherLastFetched < RANKING_CACHE_TTL) ||
+          !supabase
+        ) {
+          return;
+        }
+        void fetchRankingDedup(otherMode, scope, userId);
       };
 
       if (isFresh) {
@@ -159,37 +203,13 @@ export function useRankingData({
       }
 
       try {
-        const { data, error } = await supabase.rpc("get_user_ranking", {
-          p_summit_ids: null,
-          p_following_only: scope === "following",
-          p_follower: session?.user?.id || null,
-          p_mode: mode,
-        });
-
+        const result = await fetchRankingDedup(mode, scope, userId);
         if (ignore) return;
-
-        if (error) {
-          console.error("Error fetching ranking:", error);
-          if (!globalRankingCache[cacheKey]) setEntries([]);
-        } else {
-          const result = ((data as RankingEntry[]) || []).filter((e) => e.ascents_count > 0);
-          globalRankingCache[cacheKey] = result;
-          globalRankingLastFetched[cacheKey] = Date.now();
+        if (result) {
           setEntries(result);
-          if (scope === "all") {
-            globalRankingCache[sharedAllKey] = result;
-            globalRankingLastFetched[sharedAllKey] = globalRankingLastFetched[cacheKey];
-            cachedRankingCount[mode] = result.length;
-          }
-          const avatarUrls = result
-            .slice(0, 20)
-            .map((e) => (e.avatar_url ? getPhotoDisplayUrl(e.avatar_url) : ""))
-            .filter(Boolean);
-          if (avatarUrls.length > 0) {
-            preloadImages(avatarUrls, { maxConcurrent: 3, maxCount: 20 });
-          }
+        } else if (!globalRankingCache[cacheKey]) {
+          setEntries([]);
         }
-
         prefetchOtherMode();
       } catch (err) {
         if (!ignore) console.error(err);
@@ -198,14 +218,12 @@ export function useRankingData({
       }
     }
 
-    if (supabase) {
-      if (isActive) {
-        fetchRanking(false);
-      } else {
-        timer = setTimeout(() => {
-          if (!ignore) fetchRanking(true);
-        }, 1300);
-      }
+    if (isActive) {
+      fetchRanking(false);
+    } else {
+      timer = setTimeout(() => {
+        if (!ignore) fetchRanking(true);
+      }, 2500);
     }
 
     return () => {

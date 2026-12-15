@@ -231,6 +231,20 @@ export async function fetchCombinedFeed(limit = 200): Promise<FetchFeedResult> {
     photosMapBySummit.set(summitKey, sList);
   }
 
+  const recordCountBySummit = new Map<string, number>();
+  for (const item of combinedBase) {
+    const baseId = item.summit_id || item.experience_id;
+    const targetId = item.sub_item_id ? `${baseId}::${item.sub_item_id}` : baseId;
+    if (targetId) {
+      const targetKey = `${item.user_id}_${targetId}`;
+      recordCountBySummit.set(targetKey, (recordCountBySummit.get(targetKey) || 0) + 1);
+    }
+    if (baseId && baseId !== targetId) {
+      const baseKey = `${item.user_id}_${baseId}`;
+      recordCountBySummit.set(baseKey, (recordCountBySummit.get(baseKey) || 0) + 1);
+    }
+  }
+
   const combined = combinedBase
     .map((item) => {
       let enriched = item;
@@ -260,17 +274,39 @@ export async function fetchCombinedFeed(limit = 200): Promise<FetchFeedResult> {
       const baseId = enriched.summit_id || enriched.experience_id;
       const targetId = enriched.sub_item_id ? `${baseId}::${enriched.sub_item_id}` : baseId;
       const recordDate = enriched.achieved_on || "";
+      const recordEndDate =
+        enriched.end_date && recordDate && enriched.end_date >= recordDate
+          ? enriched.end_date
+          : null;
 
+      // 1. Exact start-date photo match (targetId then baseId for non-subitem records)
       let matched =
         targetId && recordDate ? photosMap.get(`${enriched.user_id}_${targetId}_${recordDate}`) : null;
-      if ((!matched || matched.length === 0) && baseId && baseId !== targetId && recordDate) {
+      if ((!matched || matched.length === 0) && baseId && baseId !== targetId && !enriched.sub_item_id && recordDate) {
         matched = photosMap.get(`${enriched.user_id}_${baseId}_${recordDate}`);
       }
-      if ((!matched || matched.length === 0) && targetId) {
-        matched = photosMapBySummit.get(`${enriched.user_id}_${targetId}`);
+
+      // 2. Date-range match for multi-day trips when record has end_date >= achieved_on
+      if ((!matched || matched.length === 0) && recordDate && recordEndDate && targetId) {
+        const candidates = photosMapBySummit.get(`${enriched.user_id}_${targetId}`) || [];
+        const inRange = candidates.filter(
+          (p: any) => p.taken_on && p.taken_on >= recordDate && p.taken_on <= recordEndDate
+        );
+        if (inRange.length > 0) matched = inRange;
       }
-      if ((!matched || matched.length === 0) && baseId) {
-        matched = photosMapBySummit.get(`${enriched.user_id}_${baseId}`);
+
+      // 3. Unscoped fallback ONLY when there is at most one visit/record on this item (prevents cross-visit photo leakage)
+      if ((!matched || matched.length === 0) && targetId) {
+        const targetKey = `${enriched.user_id}_${targetId}`;
+        if ((recordCountBySummit.get(targetKey) || 0) <= 1) {
+          matched = photosMapBySummit.get(targetKey);
+        }
+      }
+      if ((!matched || matched.length === 0) && baseId && !enriched.sub_item_id) {
+        const baseKey = `${enriched.user_id}_${baseId}`;
+        if ((recordCountBySummit.get(baseKey) || 0) <= 1) {
+          matched = photosMapBySummit.get(baseKey);
+        }
       }
 
       enriched.photos = sortPhotosByTime(matched || []);
@@ -282,12 +318,15 @@ export async function fetchCombinedFeed(limit = 200): Promise<FetchFeedResult> {
   const preloadSet = new Set<string>();
   for (const feedItem of combined.slice(0, 15)) {
     const avatarUrl = feedItem.profiles?.avatar_url
-      ? getPhotoDisplayUrl(feedItem.profiles.avatar_url)
+      ? getPhotoDisplayUrl(feedItem.profiles.avatar_url, null, { width: 160 })
       : "";
     if (avatarUrl) preloadSet.add(avatarUrl);
     if (Array.isArray(feedItem.photos)) {
+      const thumbWidth = feedItem.photos.length === 1 ? 800 : 400;
       for (const photo of feedItem.photos.slice(0, 4)) {
-        const url = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path);
+        const url = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path, {
+          width: thumbWidth,
+        });
         if (url) preloadSet.add(url);
         if (preloadSet.size >= 18) break;
       }

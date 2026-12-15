@@ -4,8 +4,57 @@ import { createClient } from "@supabase/supabase-js";
 import { getR2Client, getSanitizedR2Credentials, isR2Configured } from "@/lib/r2-storage";
 import { hasUnsafePathTraversal, resolveSafeImageContentType } from "@/lib/photo-security";
 
+const ALLOWED_THUMB_WIDTHS = new Set([160, 400, 800]);
+
+function parseRequestedWidth(requestUrl: string): number | null {
+  try {
+    const rawW = new URL(requestUrl).searchParams.get("w");
+    if (!rawW) return null;
+    const parsed = Number(rawW);
+    if (Number.isInteger(parsed) && ALLOWED_THUMB_WIDTHS.has(parsed)) {
+      return parsed;
+    }
+  } catch {
+    /* ignore malformed URL in synthetic unit requests */
+  }
+  return null;
+}
+
+function buildEffectiveEtag(rawEtag: string | undefined, width: number | null): string | null {
+  if (!rawEtag) return null;
+  if (!width) return rawEtag;
+  const clean = rawEtag.replace(/^W\//i, "").replace(/^"|"$/g, "");
+  if (!clean) return null;
+  return `"${clean}-w${width}"`;
+}
+
+function normalizeEtagToken(token: string): string {
+  return token.trim().replace(/^W\//i, "");
+}
+
+function matchesIfNoneMatch(header: string | null, etag: string | null): boolean {
+  if (!header || !etag) return false;
+  const trimmed = header.trim();
+  if (trimmed === "*") return true;
+  const targetNorm = normalizeEtagToken(etag);
+  return trimmed.split(",").some((part) => normalizeEtagToken(part) === targetNorm);
+}
+
+async function resizeBufferToWebp(input: Buffer, width: number): Promise<Buffer | null> {
+  try {
+    const sharp = (await import("sharp")).default;
+    return await sharp(input, { failOn: "none", limitInputPixels: 50_000_000 })
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: 78 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ path: string[] }> }
 ) {
   try {
@@ -13,6 +62,9 @@ export async function GET(
     if (!path || path.length === 0) {
       return new NextResponse("Not Found", { status: 404 });
     }
+
+    const requestedWidth = parseRequestedWidth(request.url);
+    const ifNoneMatch = request.headers.get("if-none-match")?.trim() || null;
 
     // Reject path traversal before decoding or joining segments
     for (const seg of path) {
@@ -40,7 +92,7 @@ export async function GET(
       return new NextResponse("Invalid path", { status: 400 });
     }
 
-    // 1. Serve primarily from Cloudflare R2 (streamed without full-buffer RAM allocation)
+    // 1. Serve primarily from Cloudflare R2 (streamed without full-buffer RAM allocation unless resizing)
     if (isR2Configured()) {
       let s3Res: any = null;
       let finalKey = keysToTry[0];
@@ -71,6 +123,7 @@ export async function GET(
 
         if (s3Res && s3Res.Body) {
           const contentType = resolveSafeImageContentType(s3Res.ContentType, finalKey);
+          const effectiveEtag = buildEffectiveEtag(s3Res.ETag, requestedWidth);
           const headers: Record<string, string> = {
             "Content-Type": contentType,
             "Cache-Control": "public, max-age=31536000, immutable",
@@ -78,11 +131,34 @@ export async function GET(
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
           };
+          if (effectiveEtag) {
+            headers["ETag"] = effectiveEtag;
+          }
+
+          if (matchesIfNoneMatch(ifNoneMatch, effectiveEtag)) {
+            if (typeof s3Res.Body.destroy === "function") {
+              s3Res.Body.destroy();
+            } else if (typeof s3Res.Body.cancel === "function") {
+              await s3Res.Body.cancel().catch(() => {});
+            }
+            return new NextResponse(null, { status: 304, headers });
+          }
+
+          if (requestedWidth && contentType !== "image/gif") {
+            const bytes = await s3Res.Body.transformToByteArray();
+            const origBuf = Buffer.from(bytes);
+            const resized = await resizeBufferToWebp(origBuf, requestedWidth);
+            if (resized) {
+              headers["Content-Type"] = "image/webp";
+              headers["Content-Length"] = String(resized.byteLength);
+              return new NextResponse(resized as unknown as BodyInit, { status: 200, headers });
+            }
+            headers["Content-Length"] = String(origBuf.byteLength);
+            return new NextResponse(origBuf as unknown as BodyInit, { status: 200, headers });
+          }
+
           if (typeof s3Res.ContentLength === "number" && s3Res.ContentLength >= 0) {
             headers["Content-Length"] = String(s3Res.ContentLength);
-          }
-          if (s3Res.ETag) {
-            headers["ETag"] = s3Res.ETag;
           }
 
           if (typeof s3Res.Body.transformToWebStream === "function") {
@@ -122,16 +198,36 @@ export async function GET(
 
           if (!sbError && blob) {
             const contentType = resolveSafeImageContentType(blob.type, testKey);
+            const baseHeaders: Record<string, string> = {
+              "Content-Type": contentType,
+              "Cache-Control": "public, max-age=31536000, immutable",
+              "CDN-Cache-Control": "public, max-age=31536000, immutable",
+              "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy": "default-src 'none'; sandbox",
+            };
+
+            if (requestedWidth && contentType !== "image/gif") {
+              const origBuf = Buffer.from(await blob.arrayBuffer());
+              const resized = await resizeBufferToWebp(origBuf, requestedWidth);
+              if (resized) {
+                baseHeaders["Content-Type"] = "image/webp";
+                baseHeaders["Content-Length"] = String(resized.byteLength);
+                return new NextResponse(resized as unknown as BodyInit, {
+                  status: 200,
+                  headers: baseHeaders,
+                });
+              }
+              baseHeaders["Content-Length"] = String(origBuf.byteLength);
+              return new NextResponse(origBuf as unknown as BodyInit, {
+                status: 200,
+                headers: baseHeaders,
+              });
+            }
+
+            baseHeaders["Content-Length"] = String(blob.size);
             return new NextResponse(blob.stream(), {
               status: 200,
-              headers: {
-                "Content-Type": contentType,
-                "Cache-Control": "public, max-age=31536000, immutable",
-                "CDN-Cache-Control": "public, max-age=31536000, immutable",
-                "Content-Length": String(blob.size),
-                "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'none'; sandbox",
-              },
+              headers: baseHeaders,
             });
           }
         }

@@ -14,6 +14,30 @@
   color: #bac2de;
 }
 
+.mode-experiences .wishlist-note-btn {
+  background: rgba(249, 226, 175, 0.12);
+  border-color: rgba(249, 226, 175, 0.4);
+  color: #f9e2af;
+}
+
+.mode-experiences .wishlist-note-btn:hover {
+  background: rgba(249, 226, 175, 0.22);
+  color: #fde68a;
+}
+
+.mode-experiences .wishlist-note-display,
+.mode-experiences .wishlist-note-editor {
+  background: #181825;
+  border-color: rgba(249, 226, 175, 0.35);
+  color: #f9e2af;
+}
+
+.mode-experiences .wishlist-note-textarea {
+  background: #11111b;
+  border-color: rgba(249, 226, 175, 0.4);
+  color: #cdd6f4;
+}
+
 /* ── Info panel (lateral) ───────────────── */
 .info-panel {
   position: fixed;

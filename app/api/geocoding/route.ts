@@ -5,15 +5,33 @@ import {
   throttleNominatim,
 } from "@/lib/rate-limit";
 
+const NOMINATIM_USER_AGENT = "Atlas-App/1.0 (+https://atlas-log.vercel.app)";
+const CACHE_TTL_MS = 3_600_000; // 1 hour
+const MAX_CACHE_ENTRIES = 500;
+const geocodingCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+function getCachedGeocode(key: string): unknown | null {
+  const entry = geocodingCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    geocodingCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedGeocode(key: string, data: unknown): void {
+  if (geocodingCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = geocodingCache.keys().next().value;
+    if (oldestKey) geocodingCache.delete(oldestKey);
+  }
+  geocodingCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("q");
-    const trimmed = query ? query.trim() : "";
-
-    if (!trimmed || trimmed.length < 2 || trimmed.length > 200) {
-      return NextResponse.json([]);
-    }
+    const type = searchParams.get("type") || "search";
 
     const ip = getClientIp(request);
     const rateCheck = geocodingClientRateLimiter.check(ip);
@@ -31,13 +49,81 @@ export async function GET(request: Request) {
       );
     }
 
+    if (type === "reverse") {
+      const latRaw = searchParams.get("lat");
+      const lngRaw = searchParams.get("lng");
+      const lat = latRaw !== null && latRaw !== "" ? Number(latRaw) : NaN;
+      const lng = lngRaw !== null && lngRaw !== "" ? Number(lngRaw) : NaN;
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+      ) {
+        return NextResponse.json({ error: "Coordenadas inválidas" }, { status: 400 });
+      }
+
+      const revKey = `rev:${lat.toFixed(3)},${lng.toFixed(3)}`;
+      const cachedRev = getCachedGeocode(revKey);
+      if (cachedRev) {
+        return NextResponse.json(cachedRev, {
+          headers: {
+            "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+          },
+        });
+      }
+
+      await throttleNominatim(1000);
+
+      const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}&zoom=10&accept-language=es`;
+      const revRes = await fetch(revUrl, {
+        headers: {
+          "User-Agent": NOMINATIM_USER_AGENT,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: 3600 },
+      });
+
+      if (!revRes.ok) {
+        return NextResponse.json({ error: "Reverse geocoding failed" }, { status: 502 });
+      }
+
+      const revData = await revRes.json();
+      setCachedGeocode(revKey, revData);
+      return NextResponse.json(revData, {
+        headers: {
+          "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      });
+    }
+
+    const query = searchParams.get("q");
+    const trimmed = query ? query.trim() : "";
+
+    if (!trimmed || trimmed.length < 2 || trimmed.length > 200) {
+      return NextResponse.json([]);
+    }
+
+    const searchKey = `q:${trimmed.toLowerCase()}`;
+    const cachedSearch = getCachedGeocode(searchKey);
+    if (cachedSearch) {
+      return NextResponse.json(cachedSearch, {
+        headers: {
+          "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      });
+    }
+
     await throttleNominatim(1000);
 
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&limit=5&accept-language=es`;
 
     const res = await fetch(url, {
       headers: {
-        "User-Agent": "47Picos-App/1.0 (contacto@47picos.es)",
+        "User-Agent": NOMINATIM_USER_AGENT,
         Accept: "application/json",
       },
       signal: AbortSignal.timeout(5000),
@@ -53,6 +139,8 @@ export async function GET(request: Request) {
     if (!Array.isArray(data)) {
       return NextResponse.json([]);
     }
+
+    setCachedGeocode(searchKey, data);
 
     return NextResponse.json(data, {
       headers: {

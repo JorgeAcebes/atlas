@@ -70,7 +70,7 @@ export const countries: Country[] = [
   { id: "country-zw", iso_a2: "ZW", iso_n3: "716", name: "Zimbabue", capital: "Harare", continent: "África", coordinates: [-17.8277, 31.0534] },
 
   // ── AMÉRICA (35) ────────────────────────────────────────
-  { id: "country-ag", iso_a2: "AG", iso_n3: "028", name: "Antigua y Barbuda", capital: "Saint John", continent: "América", coordinates: [45.2708, -66.0562] },
+  { id: "country-ag", iso_a2: "AG", iso_n3: "028", name: "Antigua y Barbuda", capital: "Saint John", continent: "América", coordinates: [17.1175, -61.8456] },
   { id: "country-ar", iso_a2: "AR", iso_n3: "032", name: "Argentina", capital: "Buenos Aires", continent: "América", coordinates: [-34.6131, -58.3772] },
   { id: "country-bs", iso_a2: "BS", iso_n3: "044", name: "Bahamas", capital: "Nasáu", continent: "América", coordinates: [25.0582, -77.3431] },
   { id: "country-bb", iso_a2: "BB", iso_n3: "052", name: "Barbados", capital: "Bridgetown", continent: "América", coordinates: [13.1073, -59.6202] },
@@ -86,7 +86,7 @@ export const countries: Country[] = [
   { id: "country-do", iso_a2: "DO", iso_n3: "214", name: "República Dominicana", capital: "Santo Domingo", continent: "América", coordinates: [18.4719, -69.8923] },
   { id: "country-ec", iso_a2: "EC", iso_n3: "218", name: "Ecuador", capital: "Quito", continent: "América", coordinates: [-0.2298, -78.5250] },
   { id: "country-sv", iso_a2: "SV", iso_n3: "222", name: "El Salvador", capital: "San Salvador", continent: "América", coordinates: [13.6893, -89.1872] },
-  { id: "country-gd", iso_a2: "GD", iso_n3: "308", name: "Granada", capital: "Saint George", continent: "América", coordinates: [48.4285, -58.4815] },
+  { id: "country-gd", iso_a2: "GD", iso_n3: "308", name: "Granada", capital: "Saint George", continent: "América", coordinates: [12.0561, -61.7488] },
   { id: "country-gt", iso_a2: "GT", iso_n3: "320", name: "Guatemala", capital: "Ciudad de Guatemala", continent: "América", coordinates: [14.6407, -90.5133] },
   { id: "country-gy", iso_a2: "GY", iso_n3: "328", name: "Guyana", capital: "Georgetown", continent: "América", coordinates: [6.8045, -58.1553] },
   { id: "country-ht", iso_a2: "HT", iso_n3: "332", name: "Haití", capital: "Puerto Príncipe", continent: "América", coordinates: [18.5435, -72.3388] },
@@ -197,7 +197,7 @@ export const countries: Country[] = [
   { id: "country-gb", iso_a2: "GB", iso_n3: "826", name: "Reino Unido", capital: "Londres", continent: "Europa", coordinates: [51.5085, -0.1257] },
   { id: "country-ro", iso_a2: "RO", iso_n3: "642", name: "Rumanía", capital: "Bucarest", continent: "Europa", coordinates: [44.4323, 26.1063] },
   { id: "country-ru", iso_a2: "RU", iso_n3: "643", name: "Rusia", capital: "Moscú", continent: "Europa", coordinates: [55.7520, 37.6178] },
-  { id: "country-sm", iso_a2: "SM", iso_n3: "674", name: "San Marino", capital: "San Marino", continent: "Europa", coordinates: [44.8074, 10.9144] },
+  { id: "country-sm", iso_a2: "SM", iso_n3: "674", name: "San Marino", capital: "San Marino", continent: "Europa", coordinates: [43.9424, 12.4578] },
   { id: "country-rs", iso_a2: "RS", iso_n3: "688", name: "Serbia", capital: "Belgrado", continent: "Europa", coordinates: [44.8040, 20.4651] },
   { id: "country-se", iso_a2: "SE", iso_n3: "752", name: "Suecia", capital: "Estocolmo", continent: "Europa", coordinates: [59.3294, 18.0687] },
   { id: "country-ch", iso_a2: "CH", iso_n3: "756", name: "Suiza", capital: "Berna", continent: "Europa", coordinates: [46.9481, 7.4474] },

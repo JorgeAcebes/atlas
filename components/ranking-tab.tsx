@@ -67,7 +67,7 @@ export function RankingTab({
   const [authOpen, setAuthOpen] = useState<"login" | "register" | false>(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(() =>
-    typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
+    isActive && typeof window !== "undefined" ? window.location.hash === "#estadisticas" : false
   );
   const [mounted, setMounted] = useState(false);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,7 +77,14 @@ export function RankingTab({
 
   useEffect(() => {
     setMounted(true);
+    if (!isActive) {
+      setStatsOpen(false);
+      return () => {
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      };
+    }
     const handleHash = () => setStatsOpen(window.location.hash === "#estadisticas");
+    handleHash();
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("popstate", handleHash);
     return () => {
@@ -85,7 +92,7 @@ export function RankingTab({
       window.removeEventListener("popstate", handleHash);
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     };
-  }, []);
+  }, [isActive]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -221,7 +228,7 @@ export function RankingTab({
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
-        onOpenProfile={() => setProfileOpen(true)}
+        onOpenProfile={() => (session ? setProfileOpen(true) : setAuthOpen("login"))}
         onOpenAuth={() => setAuthOpen("login")}
       />
 

@@ -31,7 +31,7 @@ export function ProfileSettings({
   onClose: () => void;
   onProfileUpdate?: (profile: any) => void;
 }) {
-  const { profile: cachedProfile } = useAuth();
+  const { profile: cachedProfile, signOut } = useAuth();
   const initialProfile =
     cachedProfile && cachedProfile.id === session.user.id ? (cachedProfile as Profile) : null;
   const hasInitialProfileRef = useRef(Boolean(initialProfile));
@@ -190,78 +190,82 @@ export function ProfileSettings({
 
     let oldAvatarToDelete: string | null = null;
 
-    if (avatarFile) {
-      if (!avatarFile.type.startsWith("image/")) {
-        setError("El archivo seleccionado debe ser una imagen válida.");
-        setSaving(false);
-        return;
-      }
-      const compressedBlob = await compressImage(avatarFile, 256, 0.85);
-      const ext = compressedBlob.type === "image/webp" ? "webp" : "jpg";
-
-      try {
-        const uploadResult = await uploadPhotoBlob({
-          blob: compressedBlob,
-          fileName: `avatar_${Date.now()}.${ext}`,
-          summitId: "avatar",
-          session,
-          supabase,
-        });
-        const newAvatarUrl = getPhotoDisplayUrl(uploadResult.publicUrl, uploadResult.storagePath);
-
-        if (profile?.avatar_url) {
-          const oldUrl = profile.avatar_url;
-          const oldMatch = oldUrl.match(/(?:(?:pub-[^/]+\.r2\.dev|\/api\/photos\/view)\/)(.+)$/);
-          const oldStoragePath = oldMatch ? oldMatch[1] : (oldUrl.startsWith(`${session.user.id}/`) ? oldUrl : null);
-          if (oldStoragePath && oldStoragePath !== uploadResult.storagePath) {
-            oldAvatarToDelete = oldStoragePath;
-          }
+    try {
+      if (avatarFile) {
+        if (!avatarFile.type.startsWith("image/")) {
+          setError("El archivo seleccionado debe ser una imagen válida.");
+          return;
         }
+        const compressedBlob = await compressImage(avatarFile, 256, 0.85);
+        const ext = compressedBlob.type === "image/webp" ? "webp" : "jpg";
 
-        avatarUrl = newAvatarUrl;
-      } catch (uploadErr: any) {
-        setError(uploadErr.message || "Error al subir la foto de perfil.");
-        setSaving(false);
-        return;
+        try {
+          const uploadResult = await uploadPhotoBlob({
+            blob: compressedBlob,
+            fileName: `avatar_${Date.now()}.${ext}`,
+            summitId: "avatar",
+            session,
+            supabase,
+          });
+          const newAvatarUrl = getPhotoDisplayUrl(uploadResult.publicUrl, uploadResult.storagePath);
+
+          if (profile?.avatar_url) {
+            const cleanOldUrl = profile.avatar_url.split("?")[0];
+            const prefix = `${session.user.id}/`;
+            const idx = cleanOldUrl.indexOf(prefix);
+            const oldStoragePath = idx !== -1 ? cleanOldUrl.slice(idx) : null;
+            if (oldStoragePath && oldStoragePath !== uploadResult.storagePath) {
+              oldAvatarToDelete = oldStoragePath;
+            }
+          }
+
+          avatarUrl = newAvatarUrl;
+        } catch (uploadErr: any) {
+          setError(uploadErr.message || "Error al subir la foto de perfil.");
+          return;
+        }
       }
-    }
 
-    const updates = {
-      id: session.user.id,
-      username: username.toLowerCase(),
-      avatar_url: avatarUrl,
-      is_public: isPublic,
-      enable_peaks: enablePeaks,
-      enable_countries: enableCountries,
-      enable_experiences: enableCountries ? enableExperiences : false,
-      share_photos: sharePhotos,
-      share_notes: shareNotes,
-      updated_at: new Date().toISOString(),
-    };
+      const updates = {
+        id: session.user.id,
+        username: username.toLowerCase(),
+        avatar_url: avatarUrl,
+        is_public: isPublic,
+        enable_peaks: enablePeaks,
+        enable_countries: enableCountries,
+        enable_experiences: enableCountries ? enableExperiences : false,
+        share_photos: sharePhotos,
+        share_notes: shareNotes,
+        updated_at: new Date().toISOString(),
+      };
 
-    const { error } = await supabase.from("profiles").upsert(updates);
+      const { error } = await supabase.from("profiles").upsert(updates);
 
-    if (error) {
-      setError(
-        error.message.includes("unique")
-          ? "Ese nombre de usuario ya está en uso."
-          : error.message
-      );
-    } else {
-      if (oldAvatarToDelete) {
-        deleteStoragePhotos({ paths: [oldAvatarToDelete], session, supabase }).catch((e) =>
-          console.warn("Fallo no crítico al limpiar avatar previo:", e)
+      if (error) {
+        setError(
+          error.message.includes("unique")
+            ? "Ese nombre de usuario ya está en uso."
+            : error.message
         );
+      } else {
+        if (oldAvatarToDelete) {
+          deleteStoragePhotos({ paths: [oldAvatarToDelete], session, supabase }).catch((e) =>
+            console.warn("Fallo no crítico al limpiar avatar previo:", e)
+          );
+        }
+        setSuccess("Perfil guardado correctamente.");
+        if (onProfileUpdate) {
+          onProfileUpdate(updates);
+        }
+        setTimeout(() => {
+          onClose();
+        }, 750);
       }
-      setSuccess("Perfil guardado correctamente.");
-      if (onProfileUpdate) {
-        onProfileUpdate(updates);
-      }
-      setTimeout(() => {
-        onClose();
-      }, 750);
+    } catch (err: any) {
+      setError(err?.message || "No se pudo guardar el perfil.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
 
   return (
@@ -279,6 +283,7 @@ export function ProfileSettings({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby="profile-settings-title"
         style={{
           maxHeight: "96vh",
           overflowY: "auto",
@@ -307,7 +312,10 @@ export function ProfileSettings({
             <line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
-        <h2 style={{ margin: "0 0 0.45rem", textAlign: "center", fontSize: "1.2rem" }}>
+        <h2
+          id="profile-settings-title"
+          style={{ margin: "0 0 0.45rem", textAlign: "center", fontSize: "1.2rem" }}
+        >
           Perfil
         </h2>
 
@@ -338,7 +346,7 @@ export function ProfileSettings({
                 >
                   {avatarPreview ? (
                     <img
-                      src={getPhotoDisplayUrl(avatarPreview)}
+                      src={getPhotoDisplayUrl(avatarPreview, null, { width: 160 })}
                       alt="Avatar"
                       style={{ width: "100%", height: "100%", objectFit: "cover" }}
                     />
@@ -352,6 +360,7 @@ export function ProfileSettings({
                   <input
                     type="file"
                     accept="image/*"
+                    aria-label="Cambiar foto de perfil"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
@@ -378,6 +387,7 @@ export function ProfileSettings({
               </div>
               <div style={{ flex: 1 }}>
                 <label
+                  htmlFor="profile-settings-username"
                   style={{
                     display: "block",
                     marginBottom: "0.2rem",
@@ -389,33 +399,17 @@ export function ProfileSettings({
                   Nombre de usuario
                 </label>
                 <div style={{ position: "relative" }}>
-                  <span
-                    style={{
-                      position: "absolute",
-                      left: "0.5rem",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "#666",
-                      fontSize: "0.85rem",
-                    }}
-                  >
-                    @
-                  </span>
+                  <span className="profile-settings-at">@</span>
                   <input
+                    id="profile-settings-username"
                     type="text"
+                    className="profile-settings-input"
                     value={username}
                     onChange={(e) => {
                       userEditedRef.current = true;
                       setUsername(e.target.value.replace(/^@/, ""));
                     }}
                     placeholder="tu_usuario"
-                    style={{
-                      width: "100%",
-                      padding: "0.35rem 0.5rem 0.35rem 1.6rem",
-                      borderRadius: "6px",
-                      border: "1px solid #ccc",
-                      fontSize: "0.88rem",
-                    }}
                     required
                   />
                 </div>
@@ -423,16 +417,7 @@ export function ProfileSettings({
             </div>
 
             {/* Privacidad */}
-            <div
-              style={{
-                background: "#f5f5f5",
-                padding: "0.4rem 0.65rem",
-                borderRadius: "8px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.28rem",
-              }}
-            >
+            <div className="profile-settings-group">
               <span style={{ fontWeight: "bold", fontSize: "0.8rem" }}>
                 Privacidad
               </span>
@@ -449,7 +434,9 @@ export function ProfileSettings({
                   <label className="custom-toggle">
                     <input
                       type="checkbox"
+                      role="switch"
                       aria-label="Perfil público"
+                      aria-checked={isPublic}
                       checked={isPublic}
                       onChange={(e) => {
                         userEditedRef.current = true;
@@ -459,14 +446,7 @@ export function ProfileSettings({
                     <div className="toggle-switch"></div>
                   </label>
                 </div>
-                <p
-                  style={{
-                    fontSize: "0.7rem",
-                    color: "#666",
-                    margin: "0.15rem 0 0 0",
-                    lineHeight: 1.15,
-                  }}
-                >
+                <p className="profile-settings-hint">
                   {isPublic
                     ? "Cualquiera puede ver tus fotos y notas."
                     : "Solo tus seguidores pueden ver tus fotos y notas."}
@@ -484,7 +464,9 @@ export function ProfileSettings({
                 <label className="custom-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     aria-label="Mostrar mis fotos"
+                    aria-checked={sharePhotos}
                     checked={sharePhotos}
                     onChange={(e) => {
                       userEditedRef.current = true;
@@ -506,7 +488,9 @@ export function ProfileSettings({
                 <label className="custom-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     aria-label="Mostrar mis notas"
+                    aria-checked={shareNotes}
                     checked={shareNotes}
                     onChange={(e) => {
                       userEditedRef.current = true;
@@ -544,7 +528,9 @@ export function ProfileSettings({
                 >
                   <input
                     type="checkbox"
+                    role="switch"
                     aria-label="Notificaciones push"
+                    aria-checked={pushSubscribed}
                     checked={pushSubscribed}
                     disabled={pushBusy || (!pushSupported && !pushNeedsIosInstall)}
                     onChange={(e) => {
@@ -555,23 +541,14 @@ export function ProfileSettings({
                 </label>
               </div>
               {pushError && (
-                <p style={{ fontSize: "0.68rem", color: "#b91c1c", margin: 0, lineHeight: 1.15 }}>
+                <p role="alert" style={{ fontSize: "0.68rem", color: "#b91c1c", margin: 0, lineHeight: 1.15 }}>
                   {pushError}
                 </p>
               )}
             </div>
 
             {/* Modalidades y modos de la app */}
-            <div
-              style={{
-                background: "#f5f5f5",
-                padding: "0.4rem 0.65rem",
-                borderRadius: "8px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.28rem",
-              }}
-            >
+            <div className="profile-settings-group">
               <span style={{ fontWeight: "bold", fontSize: "0.82rem" }}>
                 Modalidades de la app
               </span>
@@ -586,7 +563,9 @@ export function ProfileSettings({
                 <label className="custom-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     aria-label="Modo Picos"
+                    aria-checked={enablePeaks}
                     checked={enablePeaks}
                     onChange={(e) => handleTogglePeaks(e.target.checked)}
                   />
@@ -604,7 +583,9 @@ export function ProfileSettings({
                 <label className="custom-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     aria-label="Modo Países"
+                    aria-checked={enableCountries}
                     checked={enableCountries}
                     onChange={(e) => handleToggleCountries(e.target.checked)}
                   />
@@ -613,18 +594,7 @@ export function ProfileSettings({
               </div>
               {/* Opciones dependientes de Países */}
               <div
-                style={{
-                  marginTop: "0.15rem",
-                  padding: "0.45rem 0.6rem",
-                  borderRadius: "6px",
-                  background: enableCountries ? "rgba(255, 255, 255, 0.9)" : "rgba(240, 240, 240, 0.6)",
-                  border: enableCountries ? "1px solid rgba(0, 0, 0, 0.08)" : "1px dashed rgba(0, 0, 0, 0.14)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.35rem",
-                  opacity: enableCountries ? 1 : 0.55,
-                  transition: "opacity 0.2s ease, background 0.2s ease",
-                }}
+                className={`profile-settings-subcard ${!enableCountries ? "profile-settings-subcard--disabled" : ""}`}
               >
                 <div
                   style={{
@@ -669,7 +639,9 @@ export function ProfileSettings({
                   >
                     <input
                       type="checkbox"
+                      role="switch"
                       aria-label="Modo Experiencias"
+                      aria-checked={enableCountries && enableExperiences}
                       checked={enableCountries && enableExperiences}
                       disabled={!enableCountries}
                       onChange={(e) => {
@@ -687,6 +659,7 @@ export function ProfileSettings({
 
             {error && (
               <p
+                role="alert"
                 style={{
                   color: "red",
                   margin: 0,
@@ -699,6 +672,7 @@ export function ProfileSettings({
             )}
             {success && (
               <p
+                aria-live="polite"
                 style={{
                   color: "green",
                   margin: 0,
@@ -734,7 +708,7 @@ export function ProfileSettings({
                   type="button"
                   className="button button--outline"
                   onClick={async () => {
-                    await supabase?.auth.signOut();
+                    await signOut();
                     onClose();
                   }}
                   style={{
@@ -765,7 +739,7 @@ export function ProfileSettings({
       {showDeleteModal && (
         <DeleteAccountModal
           isOpen={showDeleteModal}
-          username={username}
+          username={profile?.username || username}
           onClose={() => setShowDeleteModal(false)}
         />
       )}

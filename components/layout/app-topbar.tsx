@@ -266,7 +266,7 @@ export function AppTopbar({
           >
             {myProfile?.avatar_url ? (
               <img
-                src={getPhotoDisplayUrl(myProfile.avatar_url)}
+                src={getPhotoDisplayUrl(myProfile.avatar_url, null, { width: 160 })}
                 alt="Mi Perfil"
                 className="account-avatar"
                 style={{ objectFit: "cover" }}

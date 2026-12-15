@@ -65,16 +65,32 @@ export function detectSafeImageMime(bytes: Uint8Array): SafeImageMime | null {
     return "image/webp";
   }
 
-  // AVIF / ISOBMFF (ftypavif / ftypavis)
+  // AVIF / ISOBMFF (ftypavif / ftypavis / ftypmif1+avif)
   if (
     bytes[4] === 0x66 &&
     bytes[5] === 0x74 &&
     bytes[6] === 0x79 &&
     bytes[7] === 0x70
   ) {
-    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-    if (brand === "avif" || brand === "avis") {
+    const majorBrand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (majorBrand === "avif" || majorBrand === "avis") {
       return "image/avif";
+    }
+    if ((majorBrand === "mif1" || majorBrand === "msf1") && bytes.length >= 20) {
+      const boxSizeRaw =
+        ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+      const scanEnd = Math.min(bytes.length, boxSizeRaw > 16 ? boxSizeRaw : bytes.length);
+      for (let offset = 16; offset + 4 <= scanEnd; offset += 4) {
+        const compatBrand = String.fromCharCode(
+          bytes[offset],
+          bytes[offset + 1],
+          bytes[offset + 2],
+          bytes[offset + 3]
+        );
+        if (compatBrand === "avif" || compatBrand === "avis") {
+          return "image/avif";
+        }
+      }
     }
   }
 
