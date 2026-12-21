@@ -3,23 +3,34 @@
 import { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 
-const WORLD_SOUTH_LAT = -85.05112878;
-const WORLD_NORTH_LAT = 85.05112878;
-const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
+export const WORLD_SOUTH_LAT = -66;
+export const WORLD_NORTH_LAT = 83;
+export const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
   [WORLD_SOUTH_LAT, -180],
   [WORLD_NORTH_LAT, 180],
 ];
-
-function computeCoverMinZoom(width: number, height: number): number {
-  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
-}
+export const WORLD_TILE_BOUNDS: [[number, number], [number, number]] = [
+  [-85.05112878, -180],
+  [85.05112878, 180],
+];
 
 function mercatorY(latDeg: number): number {
   const rad = (latDeg * Math.PI) / 180;
   return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2;
 }
 
-function computeRawFitZoom(
+export const WORLD_MERCATOR_DY = Math.abs(
+  mercatorY(WORLD_SOUTH_LAT) - mercatorY(WORLD_NORTH_LAT)
+);
+
+export function computeCoverMinZoom(width: number, height: number): number {
+  return Math.max(
+    Math.log2(width / 256),
+    Math.log2(height / (256 * WORLD_MERCATOR_DY))
+  );
+}
+
+export function computeRawFitZoom(
   width: number,
   height: number,
   southLat: number,
@@ -105,7 +116,7 @@ export function FitWorld({
           aspectRatio > 1
             ? Math.max(coverMinZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
             : coverMinZoom;
-        const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 24 : 26) : 0;
+        const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 24 : 26) : 18;
         map.setView([targetLat, 0], Math.max(coverMinZoom, targetZoom), { animate: false });
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } else if (attempts < 20) {

@@ -197,7 +197,7 @@ describe("Bloque 4 — Ronda de remate: bugs reales, migración 038, foco, table
     expect(sql038).toContain("idx_feed_comments_user_id");
 
     const detailCss = fs.readFileSync(path.join(rootDir, "styles/detail-panel.css"), "utf-8");
-    expect(detailCss).toContain("@media (hover: none), (pointer: coarse)");
+    expect(detailCss).toContain(".photo-grid--selecting .photo-select-circle");
     expect(detailCss).toContain("@media (max-width: 999px) and (min-width: 701px)");
 
     const layout = fs.readFileSync(path.join(rootDir, "app/layout.tsx"), "utf-8");

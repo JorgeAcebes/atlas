@@ -4,16 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { useMap } from "react-leaflet";
 import * as L from "leaflet";
 
-export type SearchItem = {
-  id: string;
-  name: string;
-  nameLocal?: string;
-  keywords?: string;
-  type: "peak" | "country" | "region";
-  bounds?: any;
-  getBounds?: () => any;
-  coordinates?: [number, number];
-};
+import {
+  rankMapSearchItems,
+  type RankedSearchResult,
+  type SearchItem,
+} from "@/lib/map-search-utils";
+
+export { rankMapSearchItems };
+export type { RankedSearchResult, SearchItem };
 
 type Props = {
   items: SearchItem[];
@@ -26,7 +24,7 @@ type Props = {
 export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", offsetDown = false }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchItem[]>([]);
+  const [results, setResults] = useState<RankedSearchResult[]>([]);
   const map = useMap();
   const divRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -46,21 +44,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
   }, [expanded]);
 
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed || trimmed.length < 2) {
-      setResults([]);
-      return;
-    }
-    const normalize = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    const tokens = trimmed.split(/\s+/).map(normalize).filter(Boolean);
-
-    const matches = items.filter(item => {
-      const nameNorm = normalize(item.name);
-      const nameLocalNorm = normalize(item.nameLocal || "");
-      const keywordsNorm = normalize(item.keywords || "");
-      return tokens.every(t => nameNorm.includes(t) || nameLocalNorm.includes(t) || keywordsNorm.includes(t));
-    }).slice(0, 8);
-    setResults(matches);
+    setResults(rankMapSearchItems(items, query, 8));
   }, [query, items]);
 
   const selectItem = (item: SearchItem) => {
@@ -170,7 +154,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
               if (e.key === "Enter") {
                 e.preventDefault();
                 if (results.length > 0) {
-                  selectItem(results[0]);
+                  selectItem(results[0].item);
                 } else {
                   inputRef.current?.blur();
                 }
@@ -184,11 +168,14 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
             }}
             onFocus={() => {
               if (window.innerWidth <= 768) {
-                const mapSection = document.querySelector(".map-section");
-                if (mapSection) {
-                  const rect = mapSection.getBoundingClientRect();
-                  if (rect.top < -24 || rect.top > 120) {
-                    mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+                const mapEl = document.querySelector(".map-section .map") || document.querySelector("#mapa");
+                if (mapEl) {
+                  const topbarHeight = document.querySelector(".topbar")?.getBoundingClientRect().height ?? 60;
+                  const desiredTop = topbarHeight + 12;
+                  const rect = mapEl.getBoundingClientRect();
+                  if (rect.top > desiredTop + 20 || rect.top < desiredTop - 8) {
+                    const targetScrollY = Math.max(0, window.scrollY + rect.top - desiredTop);
+                    window.scrollTo({ top: targetScrollY, behavior: "smooth" });
                   }
                 }
               }
@@ -199,18 +186,20 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
       </div>
       {expanded && results.length > 0 && (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 250, overflowY: "auto" }}>
-          {results.map((item, i) => (
+          {results.map(({ item, matchedByKeywordOnly }, i) => (
             <li 
-              key={i} 
+              key={item.id || i} 
               style={{ padding: "10px 14px", cursor: "pointer", borderBottom: i < results.length - 1 ? "1px solid #f0f0f0" : "none", transition: "background 0.1s" }}
               onMouseEnter={e => e.currentTarget.style.background = "#f5f5f5"}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
               onClick={() => selectItem(item)}
             >
               <div style={{ fontSize: 13, fontWeight: 500, color: "#333" }}>{item.name}</div>
-              {item.nameLocal && item.nameLocal !== item.name && (
+              {item.nameLocal && item.nameLocal !== item.name ? (
                 <div style={{ fontSize: 11, color: "#777", marginTop: 2 }}>{item.nameLocal}</div>
-              )}
+              ) : matchedByKeywordOnly && item.type === "country" && item.keywords ? (
+                <div style={{ fontSize: 11, color: "#777", marginTop: 2 }}>Capital: {item.keywords}</div>
+              ) : null}
             </li>
           ))}
         </ul>

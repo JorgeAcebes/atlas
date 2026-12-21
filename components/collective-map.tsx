@@ -21,7 +21,15 @@ import {
   getCachedWorldGeo,
   getLargestPolygonBounds,
 } from "@/lib/geo-loader";
-import { FitSpain, FitWorld } from "@/lib/leaflet-bounds";
+import {
+  FitSpain,
+  FitWorld,
+  WORLD_MAX_BOUNDS,
+  WORLD_NORTH_LAT,
+  WORLD_SOUTH_LAT,
+  WORLD_TILE_BOUNDS,
+  computeCoverMinZoom,
+} from "@/lib/leaflet-bounds";
 import { getCollectivePeakMarkerIcon, getExperienceIcon } from "@/lib/leaflet-icons";
 import { createTileRetryHandlers, MapZoomListener, safeCloseTooltip } from "./maps/map-lifecycle";
 import { CollectiveVisitorsPanel, type SelectedCollectiveSummit } from "./maps/collective-visitors-panel";
@@ -49,17 +57,6 @@ type Props = {
 
 const peakEntries = Object.values(peakByCode);
 
-const WORLD_SOUTH_LAT = -85.05112878;
-const WORLD_NORTH_LAT = 85.05112878;
-const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
-  [WORLD_SOUTH_LAT, -180],
-  [WORLD_NORTH_LAT, 180],
-];
-
-function computeCoverMinZoom(width: number, height: number): number {
-  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
-}
-
 function CollectiveWorldBoundsGuard() {
   const map = useMap();
 
@@ -81,6 +78,16 @@ function CollectiveWorldBoundsGuard() {
         if (map.getZoom() < minZ - 1e-4) {
           map.setView(map.getCenter(), minZ, { animate: false });
         }
+        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+      } finally {
+        isSyncing = false;
+      }
+    };
+
+    const clampDuringZoom = () => {
+      if (isSyncing) return;
+      isSyncing = true;
+      try {
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } finally {
         isSyncing = false;
@@ -124,6 +131,7 @@ function CollectiveWorldBoundsGuard() {
     };
 
     syncBounds();
+    map.on("zoom", clampDuringZoom);
     map.on("zoomend", syncBounds);
     map.on("resize", syncBounds);
     map.on("dragstart", clampDragOffsetLimit);
@@ -139,6 +147,7 @@ function CollectiveWorldBoundsGuard() {
 
     return () => {
       observer?.disconnect();
+      map.off("zoom", clampDuringZoom);
       map.off("zoomend", syncBounds);
       map.off("resize", syncBounds);
       map.off("dragstart", clampDragOffsetLimit);
@@ -913,7 +922,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             preferCanvas={true}
             scrollWheelZoom={true}
             worldCopyJump={false}
-            zoomSnap={isPeaks ? 1 : 0.1}
+            zoomSnap={isPeaks ? 1 : 0}
             zoomDelta={isPeaks ? 1 : 0.5}
             wheelPxPerZoomLevel={60}
             wheelDebounceTime={25}
@@ -939,7 +948,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
               minNativeZoom={isPeaks ? undefined : 1}
               maxZoom={isPeaks ? 10 : 12}
               noWrap={!isPeaks}
-              bounds={isPeaks ? undefined : WORLD_MAX_BOUNDS}
+              bounds={isPeaks ? undefined : WORLD_TILE_BOUNDS}
               keepBuffer={keepBuffer}
               updateWhenIdle={false}
               updateInterval={50}

@@ -313,7 +313,8 @@
   border: 1.5px solid white;
   background: rgba(0, 0, 0, 0.3);
   opacity: 0;
-  transition: opacity 0.1s ease-out, background 0.1s ease-out, border-color 0.1s ease-out;
+  pointer-events: none;
+  transition: opacity 0.12s ease-out, background 0.12s ease-out, border-color 0.12s ease-out;
   z-index: 10;
   display: flex;
   align-items: center;
@@ -323,16 +324,10 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
-@media (hover: none), (pointer: coarse) {
-  .photo-select-circle {
-    opacity: 0.92;
-  }
-}
-
-.photo-grid figure:hover .photo-select-circle,
-.photo-grid figure:focus-within .photo-select-circle,
+.photo-grid--selecting .photo-select-circle,
 .photo-select-circle.active {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .photo-select-circle.active {
@@ -445,20 +440,74 @@
   background: #fef9e8;
 }
 
-.photo-batch-action {
-  background: var(--pine);
-  border: none;
-  color: white;
-  padding: 8px 16px;
-  border-radius: 100px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+@keyframes photoBatchSlideUp {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+.photo-batch-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 100050 !important;
+  pointer-events: auto !important;
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  animation: photoBatchSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  max-width: calc(100vw - 24px);
+}
+
+.mode-experiences .photo-batch-bar {
+  background: #1e1e2e;
+  border-color: #313244;
+  color: #f0f0f0;
+}
+
+.photo-batch-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.mode-experiences .photo-batch-count {
+  color: #f0f0f0;
+}
+
+.photo-batch-action {
+  background: var(--pine);
+  border: 1px solid transparent;
+  color: #ffffff;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  transition: all 0.2s ease;
+  transition: opacity 0.18s ease, background 0.18s ease;
+  white-space: nowrap;
+}
+
+.mode-experiences .photo-batch-action {
+  color: #11111b;
 }
 
 .photo-batch-action:hover {
@@ -466,43 +515,51 @@
 }
 
 .photo-batch-action.danger-icon {
-  background: rgba(220, 53, 69, 0.2);
-  color: #ff6b6b;
+  background: rgba(163, 79, 61, 0.12);
+  color: var(--danger, #a34f3d);
+  border-color: rgba(163, 79, 61, 0.24);
 }
 
 .photo-batch-action.danger-icon:hover {
-  background: rgba(220, 53, 69, 0.4);
+  background: rgba(163, 79, 61, 0.2);
+}
+
+.mode-experiences .photo-batch-action.danger-icon {
+  background: rgba(243, 139, 168, 0.16);
+  color: #f38ba8;
+  border-color: rgba(243, 139, 168, 0.3);
 }
 
 .photo-batch-action.ghost {
   background: transparent;
-  color: #a0b3aa;
-  padding: 8px;
+  color: var(--muted);
+  padding: 6px;
 }
 
 .photo-batch-action.ghost:hover {
-  color: white;
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  background: var(--sand);
 }
 
-.photo-batch-bar {
-  z-index: 100050 !important;
-  pointer-events: auto !important;
+@media (max-width: 768px) {
+  .photo-batch-bar {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
 }
 
 @media (max-width: 600px) {
   .photo-batch-bar {
-    padding: 10px 16px !important;
-    gap: 12px !important;
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 8px 12px !important;
+    gap: 10px !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
     z-index: 100050 !important;
   }
 
   .photo-batch-action {
-    padding: 10px;
-    border-radius: 50%;
-    min-width: 40px;
-    min-height: 40px;
+    padding: 8px;
+    border-radius: 8px;
+    min-width: 36px;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

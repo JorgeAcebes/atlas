@@ -19,8 +19,18 @@ import {
   getAdaptiveKeepBuffer,
 } from "@/lib/leaflet-canvas-patch";
 import { fetchWorldGeo, getCachedWorldGeo, getLargestPolygonBounds } from "@/lib/geo-loader";
-import { FitWorld } from "@/lib/leaflet-bounds";
-import { clusterExperienceRecords } from "@/lib/experience-clustering";
+import {
+  FitWorld,
+  WORLD_MAX_BOUNDS,
+  WORLD_NORTH_LAT,
+  WORLD_SOUTH_LAT,
+  WORLD_TILE_BOUNDS,
+  computeCoverMinZoom,
+} from "@/lib/leaflet-bounds";
+import {
+  EXPERIENCE_ICON_REVEAL_ZOOM,
+  clusterExperienceRecords,
+} from "@/lib/experience-clustering";
 import { getExperienceClusterIcon, getExperienceIcon, getWorldMarkerIcons } from "@/lib/leaflet-icons";
 import {
   createTileRetryHandlers,
@@ -38,17 +48,6 @@ import { Search, X } from "lucide-react";
 
 if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
-}
-
-const WORLD_SOUTH_LAT = -85.05112878;
-const WORLD_NORTH_LAT = 85.05112878;
-const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
-  [WORLD_SOUTH_LAT, -180],
-  [WORLD_NORTH_LAT, 180],
-];
-
-function computeCoverMinZoom(width: number, height: number): number {
-  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
 }
 
 function WorldVerticalBoundsGuard() {
@@ -72,6 +71,16 @@ function WorldVerticalBoundsGuard() {
         if (map.getZoom() < minZ - 1e-4) {
           map.setView(map.getCenter(), minZ, { animate: false });
         }
+        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+      } finally {
+        isSyncing = false;
+      }
+    };
+
+    const clampDuringZoom = () => {
+      if (isSyncing) return;
+      isSyncing = true;
+      try {
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } finally {
         isSyncing = false;
@@ -115,6 +124,7 @@ function WorldVerticalBoundsGuard() {
     };
 
     syncBounds();
+    map.on("zoom", clampDuringZoom);
     map.on("zoomend", syncBounds);
     map.on("resize", syncBounds);
     map.on("dragstart", clampDragOffsetLimit);
@@ -130,6 +140,7 @@ function WorldVerticalBoundsGuard() {
 
     return () => {
       observer?.disconnect();
+      map.off("zoom", clampDuringZoom);
       map.off("zoomend", syncBounds);
       map.off("resize", syncBounds);
       map.off("dragstart", clampDragOffsetLimit);
@@ -470,6 +481,8 @@ function ExperienceMarkersLayer({
     }
   }, [visibleRecords, map, viewport.zoom]);
 
+  const showDotForSingle = viewport.zoom < EXPERIENCE_ICON_REVEAL_ZOOM;
+
   return (
     <>
       {clusteredMarkers.map((cluster) => {
@@ -479,7 +492,7 @@ function ExperienceMarkersLayer({
             <Marker
               key={cluster.id}
               position={[r.lat, r.lng]}
-              icon={getExperienceIcon(r.icon_name)}
+              icon={showDotForSingle ? getExperienceClusterIcon(1) : getExperienceIcon(r.icon_name)}
               interactive={!selectingLocation}
               zIndexOffset={1000}
               eventHandlers={{
@@ -931,7 +944,7 @@ export const WorldMap = memo(function WorldMap({
       preferCanvas={true}
       scrollWheelZoom={true}
       worldCopyJump={false}
-      zoomSnap={0.1}
+      zoomSnap={0}
       zoomDelta={0.5}
       wheelPxPerZoomLevel={60}
       wheelDebounceTime={25}
@@ -1101,7 +1114,7 @@ export const WorldMap = memo(function WorldMap({
         minNativeZoom={1}
         maxZoom={12}
         noWrap={true}
-        bounds={WORLD_MAX_BOUNDS}
+        bounds={WORLD_TILE_BOUNDS}
         keepBuffer={keepBuffer}
         updateWhenIdle={false}
         updateInterval={50}

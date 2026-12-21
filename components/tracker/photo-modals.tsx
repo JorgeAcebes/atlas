@@ -202,27 +202,8 @@ export function PhotoModals({
       )}
 
       {selectedPhotosForEdit.length > 0 && (
-        <div
-          className="photo-batch-bar"
-          style={{
-            position: "fixed",
-            bottom: "25px",
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 100050,
-            background: "#18342d",
-            padding: "12px 24px",
-            borderRadius: "100px",
-            display: "flex",
-            alignItems: "center",
-            gap: "20px",
-            boxShadow: "0 8px 30px rgba(0,0,0,0.3)",
-            color: "white",
-            animation: "fadeUp 0.3s ease",
-            pointerEvents: "auto",
-          }}
-        >
-          <span style={{ fontSize: "14px", fontWeight: 500 }}>
+        <div className="photo-batch-bar" role="toolbar" aria-label="Acciones de fotos seleccionadas">
+          <span className="photo-batch-count">
             <span className="hide-on-mobile">Seleccionadas: </span>
             {selectedPhotosForEdit.length}
           </span>

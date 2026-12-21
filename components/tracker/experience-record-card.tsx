@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { formatDate } from "@/lib/date-utils";
@@ -27,21 +27,75 @@ export function SelectablePhotoGrid({
   onPhotoClick,
   onTogglePhotoSelection,
 }: PhotoGridProps) {
+  const isSelectionMode = selectedPhotoIds.length > 0;
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pointerStartRef.current = null;
+  };
+
+  useEffect(() => clearLongPress, []);
+
   if (photos.length === 0) return null;
   return (
-    <div className="photo-grid">
+    <div className={`photo-grid ${isSelectionMode ? "photo-grid--selecting" : ""}`}>
       {photos.map((photo) => {
         const publicUrl = getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 400 });
         if (!publicUrl) return null;
         const isUploading = Boolean(photo.id && photo.id.startsWith("uploading-"));
         const isSelected = !isUploading && selectedPhotoIds.includes(photo.id);
+        const canSelect = !isReadOnly && !isUploading;
         return (
           <figure
             key={photo.id}
             className={isSelected ? "selected" : ""}
-            onClick={() => onPhotoClick(photo)}
+            onPointerDown={(e) => {
+              if (!canSelect || (e.pointerType === "mouse" && e.button !== 0)) return;
+              longPressTriggeredRef.current = false;
+              pointerStartRef.current = { x: e.clientX, y: e.clientY };
+              clearLongPress();
+              longPressTimerRef.current = setTimeout(() => {
+                longPressTimerRef.current = null;
+                longPressTriggeredRef.current = true;
+                if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+                  navigator.vibrate(15);
+                }
+                onTogglePhotoSelection(photo.id);
+              }, 420);
+            }}
+            onPointerMove={(e) => {
+              const start = pointerStartRef.current;
+              if (!start || !longPressTimerRef.current) return;
+              if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) {
+                clearLongPress();
+              }
+            }}
+            onPointerUp={clearLongPress}
+            onPointerCancel={clearLongPress}
+            onContextMenu={(e) => {
+              if (canSelect && (longPressTriggeredRef.current || isSelectionMode)) {
+                e.preventDefault();
+              }
+            }}
+            onClick={() => {
+              if (longPressTriggeredRef.current) {
+                longPressTriggeredRef.current = false;
+                return;
+              }
+              if (canSelect && isSelectionMode) {
+                onTogglePhotoSelection(photo.id);
+                return;
+              }
+              onPhotoClick(photo);
+            }}
           >
-            {!isReadOnly && !isUploading && (
+            {canSelect && (
               <button
                 type="button"
                 className={`photo-select-circle ${isSelected ? "active" : ""}`}
@@ -54,7 +108,7 @@ export function SelectablePhotoGrid({
                 {isSelected && <IconCheck />}
               </button>
             )}
-            <img src={publicUrl} alt={altText} loading="lazy" decoding="async" />
+            <img src={publicUrl} alt={altText} loading="lazy" decoding="async" draggable={false} />
             {isUploading && <span className="photo-uploading-badge">Subiendo...</span>}
             {photo.caption && <figcaption>{photo.caption}</figcaption>}
           </figure>

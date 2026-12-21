@@ -166,8 +166,9 @@ describe("Fluidez de mapas, hover SVG aislado, zoom mundial y TopoJSON", () => {
 
     expect(world).toContain("<HoverHighlightBridge");
     expect(spain).toContain("<HoverHighlightBridge");
-    expect(world).toContain("-85.05112878");
     expect(world).toContain("WORLD_MAX_BOUNDS");
+    expect(world).toContain("WORLD_TILE_BOUNDS");
+    expect(bounds).toContain("const WORLD_SOUTH_LAT = -66;");
     expect(bounds).toContain("Math.floor(rawFittedZoom) + 1");
   });
 
@@ -211,7 +212,7 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
   });
 
-  it("WorldMap aplica coverMinZoom dinámico, zoomSnap={0.1}, worldCopyJump={false} y bounds={WORLD_MAX_BOUNDS}", () => {
+  it("WorldMap aplica coverMinZoom dinámico, zoomSnap={0}, worldCopyJump={false} y bounds={WORLD_TILE_BOUNDS}", () => {
     const world = readFile("components/world-map.tsx");
     const collective = readFile("components/collective-map.tsx");
     const bounds = readFile("lib/leaflet-bounds.ts");
@@ -219,13 +220,13 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
 
     expect(world).toContain('className="map map-world"');
     expect(world).toContain("computeCoverMinZoom");
-    expect(world).toContain("zoomSnap={0.1}");
+    expect(world).toContain("zoomSnap={0}");
     expect(world).toContain("zoomDelta={0.5}");
     expect(world).toContain("worldCopyJump={false}");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");
     expect(world).toContain("noWrap={true}");
-    expect(world).toContain("bounds={WORLD_MAX_BOUNDS}");
+    expect(world).toContain("bounds={WORLD_TILE_BOUNDS}");
     expect(world).toContain("maxBounds={WORLD_MAX_BOUNDS}");
     expect(world).toContain("maxBoundsViscosity={1.0}");
     expect(collective).toContain("minZoom={isPeaks ? 5 : 1}");

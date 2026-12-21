@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  EXPERIENCE_DOT_RADIUS_PX,
+  EXPERIENCE_ICON_REVEAL_ZOOM,
   getAdaptiveClusterRadiusPx,
   clusterExperienceRecords,
 } from "@/lib/experience-clustering";
+import { rankMapSearchItems } from "@/lib/map-search-utils";
 import { readFile } from "@/tests/utils/source-reader";
 
 describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & World Zoom", () => {
@@ -12,55 +15,40 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
   });
 
   describe("1. Experience clustering & dot-only cluster icon", () => {
-    it("getAdaptiveClusterRadiusPx scales strongly at low zoom and tightens at higher zoom", () => {
-      expect(getAdaptiveClusterRadiusPx(0)).toBe(130);
-      expect(getAdaptiveClusterRadiusPx(1)).toBe(130);
-      expect(getAdaptiveClusterRadiusPx(2)).toBe(120);
-      expect(getAdaptiveClusterRadiusPx(6)).toBe(80);
-      expect(getAdaptiveClusterRadiusPx(10)).toBe(40);
-      expect(getAdaptiveClusterRadiusPx(12)).toBe(28);
-      expect(getAdaptiveClusterRadiusPx(15)).toBe(28);
+    it("getAdaptiveClusterRadiusPx returns exact dot-surface radius and exports EXPERIENCE_ICON_REVEAL_ZOOM", () => {
+      expect(EXPERIENCE_DOT_RADIUS_PX).toBe(6);
+      expect(EXPERIENCE_ICON_REVEAL_ZOOM).toBe(7);
+      expect(getAdaptiveClusterRadiusPx(0)).toBe(6);
+      expect(getAdaptiveClusterRadiusPx(4)).toBe(6);
+      expect(getAdaptiveClusterRadiusPx(12)).toBe(6);
     });
 
-    it("clusterExperienceRecords consolidates nearby clusters aggressively at low zoom and dissolves at zoom >= 13", () => {
-      // Simulate 1px per 0.01° so a 1.0° delta = 100px
+    it("clusterExperienceRecords only clusters experiences contained inside the dot surface and dissolves at zoom >= 13", () => {
+      // Simulate 1px per 0.01° so a 0.1° delta = 10px
       const project = (lat: number, lng: number) => ({ x: lng * 100, y: lat * 100 });
       const records = [
-        { id: "a", lat: 0, lng: 0 }, // x = 0 -> cluster 1 (xMean = 0)
-        { id: "b", lat: 0, lng: 1.3 }, // x = 130 (130px > 120px) -> cluster 2 (xMean = 130)
-        { id: "c", lat: 0, lng: 1.0 }, // x = 100 -> joins b (30px), shifting cluster 2 centroid to 115 <= 120
-        { id: "d", lat: 0, lng: 10 }, // x = 1000 -> separate cluster
+        { id: "a", lat: 0, lng: 0 }, // x = 0
+        { id: "b", lat: 0, lng: 0.08 }, // x = 8 -> centroid = 4 (both within 6px!)
+        { id: "c", lat: 0, lng: 0.16 }, // x = 16 -> would shift centroid to 8, leaving a at 8px > 6px
+        { id: "d", lat: 0, lng: 10 }, // far away
       ];
 
-      // At zoom 2 (radius = 120px), post-pass consolidation merges cluster 1 (0) and cluster 2 (115)
-      const lowZoomClusters = clusterExperienceRecords(records, project, {
+      // Strict dot-surface containment: a and b cluster together (both <= 6px from x=4), c stays separate
+      const surfaceClusters = clusterExperienceRecords(records, project, {
         zoom: 2,
         maxClusterZoom: 13,
       });
-      expect(lowZoomClusters).toHaveLength(2);
-      const merged = lowZoomClusters.find((c) => c.count === 3);
-      expect(merged).toBeDefined();
-      expect(merged?.records.map((r) => r.id).sort()).toEqual(["a", "b", "c"]);
-      expect(lowZoomClusters.find((c) => c.count === 1)?.records[0].id).toBe("d");
+      expect(surfaceClusters).toHaveLength(3);
+      const grouped = surfaceClusters.find((c) => c.count === 2);
+      expect(grouped?.records.map((r) => r.id).sort()).toEqual(["a", "b"]);
+      expect(surfaceClusters.find((c) => c.records[0].id === "c")?.count).toBe(1);
+      expect(surfaceClusters.find((c) => c.records[0].id === "d")?.count).toBe(1);
 
-      // At zoom 10 (radius = 40px), b (130) and c (100) still cluster (30px), while a (0) stays separate
-      const midZoomClusters = clusterExperienceRecords(records, project, {
-        zoom: 10,
-        maxClusterZoom: 13,
-      });
-      expect(midZoomClusters).toHaveLength(3);
-      expect(midZoomClusters.find((c) => c.count === 2)?.records.map((r) => r.id).sort()).toEqual([
-        "b",
-        "c",
-      ]);
-
-      // At zoom 12 (radius = 28px), 30px spacing keeps every marker separate
-      const highZoomClusters = clusterExperienceRecords(records, project, {
-        zoom: 12,
-        maxClusterZoom: 13,
-      });
-      expect(highZoomClusters).toHaveLength(4);
-      expect(highZoomClusters.every((c) => c.count === 1)).toBe(true);
+      // WorldMap shows dot for isolated experiences below EXPERIENCE_ICON_REVEAL_ZOOM
+      const worldMap = readFile("components/world-map.tsx");
+      expect(worldMap).toContain("EXPERIENCE_ICON_REVEAL_ZOOM");
+      expect(worldMap).toContain("const showDotForSingle = viewport.zoom < EXPERIENCE_ICON_REVEAL_ZOOM;");
+      expect(worldMap).toContain("showDotForSingle ? getExperienceClusterIcon(1) : getExperienceIcon(r.icon_name)");
 
       // At zoom >= 13, clusters dissolve unconditionally even for identical coordinates
       const overlapping = [
@@ -108,14 +96,28 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
   });
 
   describe("2. Search input contrast & Enter selection", () => {
-    it("components/map-search.tsx sets #1f2937 color, enterKeyHint='search', and handles Enter via selectItem(results[0])", () => {
+    it("components/map-search.tsx sets #1f2937 color, enterKeyHint='search', and handles Enter via selectItem(results[0].item)", () => {
       const src = readFile("components/map-search.tsx");
       expect(src).toContain('color: "#1f2937"');
       expect(src).toContain('enterKeyHint="search"');
       expect(src).toMatch(
-        /if\s*\(e\.key\s*===\s*"Enter"\)\s*\{\s*e\.preventDefault\(\);\s*if\s*\(results\.length\s*>\s*0\)\s*\{\s*selectItem\(results\[0\]\);/
+        /if\s*\(e\.key\s*===\s*"Enter"\)\s*\{\s*e\.preventDefault\(\);\s*if\s*\(results\.length\s*>\s*0\)\s*\{\s*selectItem\(results\[0\]\.item\);/
       );
       expect(src).toContain("e.stopPropagation();");
+      expect(src).toContain("Capital: {item.keywords}");
+      expect(src).toContain("const desiredTop = topbarHeight + 12;");
+      expect(src).toContain("window.scrollTo({ top: targetScrollY, behavior: \"smooth\" });");
+    });
+
+    it("rankMapSearchItems prioritizes country name matches over capital-only matches and flags matchedByKeywordOnly", () => {
+      const sample = [
+        { id: "TT", name: "Trinidad y Tobago", keywords: "Puerto España", type: "country" as const },
+        { id: "ES", name: "España", keywords: "Madrid", type: "country" as const },
+      ];
+      const ranked = rankMapSearchItems(sample, "esp");
+      expect(ranked.map((r) => r.item.id)).toEqual(["ES", "TT"]);
+      expect(ranked[0].matchedByKeywordOnly).toBe(false);
+      expect(ranked[1].matchedByKeywordOnly).toBe(true);
     });
 
     it("styles/maps.css enforces #1f2937 input color under .mode-experiences", () => {
@@ -231,42 +233,71 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
   });
 
   describe("7. Full-world zoom-out bounds & mobile height cap", () => {
-    it("lib/leaflet-bounds.ts defines computeCoverMinZoom, WORLD_MAX_BOUNDS, and computeRawFitZoom", () => {
+    it("lib/leaflet-bounds.ts exports mapamundi WORLD_MAX_BOUNDS (-66..83), WORLD_TILE_BOUNDS, and computeCoverMinZoom", () => {
       const bounds = readFile("lib/leaflet-bounds.ts");
-      expect(bounds).toContain("const WORLD_SOUTH_LAT = -85.05112878;");
-      expect(bounds).toContain("const WORLD_NORTH_LAT = 85.05112878;");
-      expect(bounds).toContain("WORLD_MAX_BOUNDS");
-      expect(bounds).toContain("function computeCoverMinZoom(");
-      expect(bounds).toContain("function computeRawFitZoom(");
+      expect(bounds).toContain("export const WORLD_SOUTH_LAT = -66;");
+      expect(bounds).toContain("export const WORLD_NORTH_LAT = 83;");
+      expect(bounds).toContain("export const WORLD_MAX_BOUNDS");
+      expect(bounds).toContain("export const WORLD_TILE_BOUNDS");
+      expect(bounds).toContain("export function computeCoverMinZoom(");
+      expect(bounds).toContain("export function computeRawFitZoom(");
     });
 
-    it("WorldMap and CollectiveMap enforce worldCopyJump={false}, noWrap, WORLD_MAX_BOUNDS, and dynamic coverMinZoom", () => {
+    it("WorldMap and CollectiveMap enforce worldCopyJump={false}, noWrap, zoomSnap={0}, WORLD_MAX_BOUNDS, and WORLD_TILE_BOUNDS", () => {
       const world = readFile("components/world-map.tsx");
       expect(world).toContain('className="map map-world"');
       expect(world).toContain("worldCopyJump={false}");
       expect(world).toContain("noWrap={true}");
       expect(world).toContain("WORLD_MAX_BOUNDS");
-      expect(world).toContain("bounds={WORLD_MAX_BOUNDS}");
+      expect(world).toContain("bounds={WORLD_TILE_BOUNDS}");
       expect(world).toContain("maxBounds={WORLD_MAX_BOUNDS}");
       expect(world).toContain("computeCoverMinZoom");
-      expect(world).toContain("zoomSnap={0.1}");
+      expect(world).toContain("zoomSnap={0}");
       expect(world).toContain("zoomDelta={0.5}");
 
       const collective = readFile("components/collective-map.tsx");
       expect(collective).toContain("worldCopyJump={false}");
       expect(collective).toContain("noWrap={!isPeaks}");
       expect(collective).toContain("WORLD_MAX_BOUNDS");
+      expect(collective).toContain("WORLD_TILE_BOUNDS");
+      expect(collective).toContain("zoomSnap={isPeaks ? 1 : 0}");
       expect(collective).toContain("CollectiveWorldBoundsGuard");
       expect(collective).toContain("computeCoverMinZoom");
       expect(collective).toContain("minZoom={isPeaks ? 5 : 1}");
       expect(collective).toContain("minZoom={isPeaks ? 4 : 0}");
     });
 
-    it("styles/maps.css caps mobile .map.map-world height to min(420px, calc(100vw - 32px))", () => {
+    it("styles/maps.css sets mobile .map.map-world height to classic mapamundi aspect ratio (0.70)", () => {
       const mapsCss = readFile("styles/maps.css");
       expect(mapsCss).toMatch(
-        /\.map\.map-world\s*\{[^}]*height:\s*min\(420px,\s*calc\(100vw\s*-\s*32px\)\);/
+        /\.map\.map-world\s*\{[^}]*height:\s*min\(340px,\s*calc\(\(100vw\s*-\s*32px\)\s*\*\s*0\.70\)\);/
       );
+    });
+  });
+
+  describe("8. Google Photos-style photo selection & unified centered batch bar", () => {
+    it("SelectablePhotoGrid supports long-press selection and toggles photo-grid--selecting", () => {
+      const card = readFile("components/tracker/experience-record-card.tsx");
+      expect(card).toContain("photo-grid--selecting");
+      expect(card).toContain("onPointerDown");
+      expect(card).toContain("onPointerMove");
+      expect(card).toContain("longPressTriggeredRef");
+      expect(card).toContain("420");
+    });
+
+    it("styles/detail-panel.css hides selection circles until selecting mode and centers unified .photo-batch-bar", () => {
+      const detailCss = readFile("styles/detail-panel.css");
+      expect(detailCss).toMatch(/\.photo-select-circle\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/);
+      expect(detailCss).not.toContain(".photo-grid figure:hover .photo-select-circle");
+      expect(detailCss).not.toMatch(/@media\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{\s*\.photo-select-circle/);
+      expect(detailCss).toContain(".photo-grid--selecting .photo-select-circle");
+      expect(detailCss).toContain("@keyframes photoBatchSlideUp");
+      expect(detailCss).toMatch(/\.photo-batch-bar\s*\{[^}]*transform:\s*translateX\(-50%\);[^}]*z-index:\s*100050\s*!important;/);
+      expect(detailCss).toContain(".mode-experiences .photo-batch-bar");
+
+      const modals = readFile("components/tracker/photo-modals.tsx");
+      expect(modals).not.toContain('background: "#18342d"');
+      expect(modals).toContain('className="photo-batch-bar"');
     });
   });
 });

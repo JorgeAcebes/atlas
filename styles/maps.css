@@ -634,7 +634,7 @@
   }
 
   .map.map-world {
-    height: min(420px, calc(100vw - 32px));
+    height: min(340px, calc((100vw - 32px) * 0.70));
   }
 
   .map-legend {

@@ -14,8 +14,27 @@ export interface ExperienceCluster<T extends ClusterableExperience> {
   bounds: [[number, number], [number, number]];
 }
 
+/**
+ * Zoom threshold at which isolated experience dots expand into their full icon markers.
+ */
+export const EXPERIENCE_ICON_REVEAL_ZOOM = 7;
+
+/**
+ * Pixel radius matching the rendered ~10px cluster dot surface (with slight tolerance).
+ * Two or more experiences only collapse into a cluster dot when all of them fall
+ * inside the dot surface itself.
+ */
+export const EXPERIENCE_DOT_RADIUS_PX = 6;
+
+interface ProjectedRecord<T extends ClusterableExperience> {
+  record: T;
+  x: number;
+  y: number;
+}
+
 interface InternalCluster<T extends ClusterableExperience> {
   records: T[];
+  points: ProjectedRecord<T>[];
   xSum: number;
   ySum: number;
   xMean: number;
@@ -29,16 +48,17 @@ interface InternalCluster<T extends ClusterableExperience> {
 }
 
 /**
- * Adaptive pixel clustering radius: groups aggressively when zoomed out and
- * tightens smoothly as the user zooms in.
+ * Returns the pixel clustering radius matching the cluster dot surface.
+ * Kept exported for backwards compatibility.
  */
-export function getAdaptiveClusterRadiusPx(zoom: number): number {
-  return Math.round(Math.max(28, Math.min(130, 140 - zoom * 10)));
+export function getAdaptiveClusterRadiusPx(_zoom: number): number {
+  return EXPERIENCE_DOT_RADIUS_PX;
 }
 
 /**
- * Spatial grid clustering in screen pixel space for WorldMap experience markers.
- * Keeps clustering O(n) while dissolving clusters smoothly when zoomed in (>= maxClusterZoom).
+ * Surface-containment spatial clustering in screen pixel space for WorldMap experience markers.
+ * A cluster is only formed when every member fits inside `radiusPx` of the resulting centroid,
+ * dissolving unconditionally when zoomed in (>= maxClusterZoom).
  */
 export function clusterExperienceRecords<T extends ClusterableExperience>(
   records: T[],
@@ -48,7 +68,7 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
   if (!records || records.length === 0) return [];
 
   const maxClusterZoom = options.maxClusterZoom ?? 13;
-  const radiusPx = Math.max(12, options.radiusPx ?? getAdaptiveClusterRadiusPx(options.zoom));
+  const radiusPx = Math.max(1, options.radiusPx ?? getAdaptiveClusterRadiusPx(options.zoom));
 
   if (records.length === 1 || options.zoom >= maxClusterZoom) {
     return records.map((r, idx) => ({
@@ -65,27 +85,43 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
   }
 
   const radiusSq = radiusPx * radiusPx;
+  const cellSize = Math.max(1, radiusPx);
   const grid = new Map<string, InternalCluster<T>[]>();
   const clusters: InternalCluster<T>[] = [];
 
   for (const record of records) {
     const pt = project(record.lat, record.lng);
-    const cellX = Math.floor(pt.x / radiusPx);
-    const cellY = Math.floor(pt.y / radiusPx);
+    const cellX = Math.floor(pt.x / cellSize);
+    const cellY = Math.floor(pt.y / cellSize);
 
     let bestCluster: InternalCluster<T> | null = null;
     let bestDistSq = radiusSq;
 
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
         const bucket = grid.get(`${cellX + dx}:${cellY + dy}`);
         if (!bucket) continue;
         for (const candidate of bucket) {
-          const distX = pt.x - candidate.xMean;
-          const distY = pt.y - candidate.yMean;
-          const dSq = distX * distX + distY * distY;
-          if (dSq <= bestDistSq) {
-            bestDistSq = dSq;
+          const n = candidate.records.length + 1;
+          const nextXMean = (candidate.xSum + pt.x) / n;
+          const nextYMean = (candidate.ySum + pt.y) / n;
+          const newDx = pt.x - nextXMean;
+          const newDy = pt.y - nextYMean;
+          const newDistSq = newDx * newDx + newDy * newDy;
+          if (newDistSq > radiusSq || newDistSq > bestDistSq) continue;
+
+          // Require every existing member to stay inside the dot surface around the new centroid
+          let allContained = true;
+          for (const member of candidate.points) {
+            const mdx = member.x - nextXMean;
+            const mdy = member.y - nextYMean;
+            if (mdx * mdx + mdy * mdy > radiusSq) {
+              allContained = false;
+              break;
+            }
+          }
+          if (allContained) {
+            bestDistSq = newDistSq;
             bestCluster = candidate;
           }
         }
@@ -94,6 +130,7 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
 
     if (bestCluster) {
       bestCluster.records.push(record);
+      bestCluster.points.push({ record, x: pt.x, y: pt.y });
       const n = bestCluster.records.length;
       bestCluster.xSum += pt.x;
       bestCluster.ySum += pt.y;
@@ -108,6 +145,7 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
     } else {
       const created: InternalCluster<T> = {
         records: [record],
+        points: [{ record, x: pt.x, y: pt.y }],
         xSum: pt.x,
         ySum: pt.y,
         xMean: pt.x,
@@ -126,43 +164,6 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
         bucket.push(created);
       } else {
         grid.set(cellKey, [created]);
-      }
-    }
-  }
-
-  // Lightweight post-pass consolidation: merge any pair of clusters whose
-  // projected centroids lie within radiusPx so nearby dots never crowd when zoomed out.
-  if (options.zoom < maxClusterZoom && clusters.length > 1) {
-    const MAX_CONSOLIDATION_PASSES = 10;
-    let pass = 0;
-    let merged = true;
-    while (merged && pass < MAX_CONSOLIDATION_PASSES && clusters.length > 1) {
-      merged = false;
-      pass++;
-      for (let i = 0; i < clusters.length; i++) {
-        const a = clusters[i];
-        for (let j = i + 1; j < clusters.length; j++) {
-          const b = clusters[j];
-          const distX = a.xMean - b.xMean;
-          const distY = a.yMean - b.yMean;
-          if (distX * distX + distY * distY <= radiusSq) {
-            a.records.push(...b.records);
-            const n = a.records.length;
-            a.xSum += b.xSum;
-            a.ySum += b.ySum;
-            a.xMean = a.xSum / n;
-            a.yMean = a.ySum / n;
-            a.latSum += b.latSum;
-            a.lngSum += b.lngSum;
-            if (b.minLat < a.minLat) a.minLat = b.minLat;
-            if (b.maxLat > a.maxLat) a.maxLat = b.maxLat;
-            if (b.minLng < a.minLng) a.minLng = b.minLng;
-            if (b.maxLng > a.maxLng) a.maxLng = b.maxLng;
-            clusters.splice(j, 1);
-            j--;
-            merged = true;
-          }
-        }
       }
     }
   }
