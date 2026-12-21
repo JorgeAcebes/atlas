@@ -99,11 +99,17 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     expect(readFile("app/layout.tsx")).not.toContain("atlas-splash-pending");
   });
 
-  it("10. WorldMap supports full-world mobile zoom-out (minZoom 0.5) with Antarctica visible and locked _offsetLimit", () => {
+  it("10. WorldMap supports full-world zoom-out with dynamic coverMinZoom, WORLD_MAX_BOUNDS, and locked _offsetLimit", () => {
     const world = readFile("components/world-map.tsx");
-    expect(world).toContain("minZoom={isCompactMobile ? 0.5 : 2}");
-    expect(world).toContain("[-85, -180]");
+    expect(world).toContain('className="map map-world"');
+    expect(world).toContain("computeCoverMinZoom");
+    expect(world).toContain("-85.05112878");
+    expect(world).toContain("WORLD_MAX_BOUNDS");
+    expect(world).toContain("bounds={WORLD_MAX_BOUNDS}");
     expect(world).toContain("WorldVerticalBoundsGuard");
+    expect(world).toContain("worldCopyJump={false}");
+    expect(world).toContain("zoomSnap={0.1}");
+    expect(world).toContain("zoomDelta={0.5}");
     expect(world).toContain("_offsetLimit");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");

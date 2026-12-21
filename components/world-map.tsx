@@ -40,35 +40,41 @@ if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
 }
 
+const WORLD_SOUTH_LAT = -85.05112878;
+const WORLD_NORTH_LAT = 85.05112878;
+const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
+  [WORLD_SOUTH_LAT, -180],
+  [WORLD_NORTH_LAT, 180],
+];
+
+function computeCoverMinZoom(width: number, height: number): number {
+  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
+}
+
 function WorldVerticalBoundsGuard() {
   const map = useMap();
 
   useEffect(() => {
-    const SOUTH_LIMIT_LAT = -85;
-    const NORTH_LIMIT_LAT = 85;
+    let isSyncing = false;
 
     const syncBounds = () => {
-      const H = map.getSize().y;
-      if (H <= 0) return;
-      const z = map.getZoom();
-      const southY = map.project([SOUTH_LIMIT_LAT, 0], z).y;
-      const northY = map.project([NORTH_LIMIT_LAT, 0], z).y;
+      if (isSyncing) return;
+      const { x: W, y: H } = map.getSize();
+      if (W <= 0 || H <= 0) return;
 
-      if (southY - northY >= H) {
-        map.setMaxBounds([
-          [SOUTH_LIMIT_LAT, -180],
-          [NORTH_LIMIT_LAT, 180],
-        ]);
-      } else {
-        const maxCenterY = Math.max(1, southY - H / 2);
-        const worldCenterX = map.project([0, 0], z).x;
-        const pinnedCenterLat = map.unproject(L.point(worldCenterX, maxCenterY), z).lat;
-        const pinnedBounds: L.LatLngBoundsExpression = [
-          [pinnedCenterLat, -180],
-          [pinnedCenterLat, 180],
-        ];
-        map.setMaxBounds(pinnedBounds);
-        map.panInsideBounds(pinnedBounds, { animate: false });
+      isSyncing = true;
+      try {
+        const minZ = computeCoverMinZoom(W, H);
+        if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
+          map.setMinZoom(minZ);
+        }
+        map.setMaxBounds(WORLD_MAX_BOUNDS);
+        if (map.getZoom() < minZ - 1e-4) {
+          map.setView(map.getCenter(), minZ, { animate: false });
+        }
+        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+      } finally {
+        isSyncing = false;
       }
     };
 
@@ -79,15 +85,25 @@ function WorldVerticalBoundsGuard() {
 
       const { x: W, y: H } = map.getSize();
       const z = map.getZoom();
-      const southY = map.project([SOUTH_LIMIT_LAT, 0], z).y;
-      const northY = map.project([NORTH_LIMIT_LAT, 0], z).y;
+      const southY = map.project([WORLD_SOUTH_LAT, 0], z).y;
+      const northY = map.project([WORLD_NORTH_LAT, 0], z).y;
       const worldWidth = map.project([0, 180], z).x - map.project([0, -180], z).x;
 
-      const southContainerY = map.latLngToContainerPoint([SOUTH_LIMIT_LAT, 0]).y;
+      const southContainerY = map.latLngToContainerPoint([WORLD_SOUTH_LAT, 0]).y;
+      const northContainerY = map.latLngToContainerPoint([WORLD_NORTH_LAT, 0]).y;
       const strictMinY = Math.min(0, H - southContainerY);
+      const strictMaxY = Math.max(0, -northContainerY);
       limit.min.y = Math.max(limit.min.y, strictMinY);
+      limit.max.y = Math.min(limit.max.y, strictMaxY);
 
-      if (southY - northY < H) {
+      const westContainerX = map.latLngToContainerPoint([0, -180]).x;
+      const eastContainerX = map.latLngToContainerPoint([0, 180]).x;
+      const strictMinX = Math.min(0, W - eastContainerX);
+      const strictMaxX = Math.max(0, -westContainerX);
+      limit.min.x = Math.max(limit.min.x, strictMinX);
+      limit.max.x = Math.min(limit.max.x, strictMaxX);
+
+      if (southY - northY <= H) {
         limit.min.y = 0;
         limit.max.y = 0;
       }
@@ -102,7 +118,18 @@ function WorldVerticalBoundsGuard() {
     map.on("zoomend", syncBounds);
     map.on("resize", syncBounds);
     map.on("dragstart", clampDragOffsetLimit);
+
+    let observer: ResizeObserver | null = null;
+    const container = map.getContainer();
+    if (typeof ResizeObserver !== "undefined" && container) {
+      observer = new ResizeObserver(() => {
+        syncBounds();
+      });
+      observer.observe(container);
+    }
+
     return () => {
+      observer?.disconnect();
       map.off("zoomend", syncBounds);
       map.off("resize", syncBounds);
       map.off("dragstart", clampDragOffsetLimit);
@@ -426,7 +453,7 @@ function ExperienceMarkersLayer({
       return clusterExperienceRecords(
         visibleRecords,
         (lat, lng) => map.project([lat, lng], viewport.zoom),
-        { zoom: viewport.zoom, radiusPx: 44, maxClusterZoom: 13 }
+        { zoom: viewport.zoom, maxClusterZoom: 13 }
       );
     } catch {
       return visibleRecords.map((r, idx) => ({
@@ -530,10 +557,6 @@ export const WorldMap = memo(function WorldMap({
   const keepBuffer = useMemo(() => getAdaptiveKeepBuffer(), []);
   const inertiaOptions = useMemo(() => getAdaptiveInertiaOptions(), []);
   const tileEventHandlers = useMemo(() => createTileRetryHandlers(), []);
-  const isCompactMobile = useMemo(
-    () => typeof window !== "undefined" && window.innerWidth <= 700,
-    []
-  );
   const [geo, setGeo] = useState<FeatureCollection | null>(() => getCachedWorldGeo());
   const [bannerSearchOpen, setBannerSearchOpen] = useState(false);
   const [bannerQuery, setBannerQuery] = useState("");
@@ -901,14 +924,15 @@ export const WorldMap = memo(function WorldMap({
 
   return (
     <MapContainer
-      className="map"
+      className="map map-world"
       center={[20, 0]}
       zoom={2}
       renderer={canvasRenderer}
       preferCanvas={true}
       scrollWheelZoom={true}
-      zoomSnap={isCompactMobile ? 0.25 : 1}
-      zoomDelta={isCompactMobile ? 0.5 : 1}
+      worldCopyJump={false}
+      zoomSnap={0.1}
+      zoomDelta={0.5}
       wheelPxPerZoomLevel={60}
       wheelDebounceTime={25}
       inertia={inertiaOptions.inertia}
@@ -916,12 +940,9 @@ export const WorldMap = memo(function WorldMap({
       inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
       easeLinearity={inertiaOptions.easeLinearity}
       bounceAtZoomLimits={false}
-      minZoom={isCompactMobile ? 0.5 : 2}
+      minZoom={1}
       maxZoom={12}
-      maxBounds={[
-        [-85, -180],
-        [85, 180],
-      ]}
+      maxBounds={WORLD_MAX_BOUNDS}
       maxBoundsViscosity={1.0}
     >
       <WorldVerticalBoundsGuard />
@@ -983,111 +1004,82 @@ export const WorldMap = memo(function WorldMap({
       )}
 
       {selectingLocation && (
-        <div className="leaflet-control-container">
+        <div className="selecting-location-banner-wrap">
           <div
-            className="leaflet-top leaflet-center"
+            className={`selecting-location-banner${bannerSearchOpen ? " selecting-location-banner--searching" : ""}`}
+            ref={(el) => {
+              if (el) {
+                L.DomEvent.disableClickPropagation(el);
+                L.DomEvent.disableScrollPropagation(el);
+              }
+            }}
+            onClick={() => {
+              if (!bannerSearchOpen) setBannerSearchOpen(true);
+            }}
             style={{
-              pointerEvents: "none",
-              zIndex: 1000,
-              width: "100%",
-              display: "flex",
-              justifyContent: "center",
-              marginTop: 12,
-              padding: "0 12px",
+              cursor: bannerSearchOpen ? "default" : "pointer",
             }}
           >
-            <div
-              className="leaflet-control selecting-location-banner"
-              ref={(el) => {
-                if (el) {
-                  L.DomEvent.disableClickPropagation(el);
-                  L.DomEvent.disableScrollPropagation(el);
-                }
-              }}
-              onClick={() => {
-                if (!bannerSearchOpen) setBannerSearchOpen(true);
-              }}
-              style={{
-                position: "relative",
-                pointerEvents: "auto",
-                background: "var(--paper, #ffffff)",
-                color: "var(--ink, #18342d)",
-                border: "1px solid var(--line, #dce4da)",
-                padding: bannerSearchOpen ? "8px 10px" : "10px 14px",
-                borderRadius: 12,
-                boxShadow: "0 8px 24px rgba(0,0,0,0.16)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                fontWeight: 500,
-                fontSize: "13px",
-                maxWidth: 420,
-                width: "100%",
-                cursor: bannerSearchOpen ? "default" : "pointer",
-              }}
-            >
-              {bannerSearchOpen ? (
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <LocationSearch
-                    autoFocus
-                    value={bannerQuery}
-                    onChange={setBannerQuery}
-                    onSelect={(lat, lng, name) => {
-                      setBannerSearchOpen(false);
-                      setBannerQuery("");
-                      onMapClick?.(lat, lng, name);
-                    }}
-                    placeholder="Buscar ciudad, parque, lugar..."
-                  />
-                </div>
-              ) : (
-                <span style={{ display: "inline", lineHeight: 1.4, fontSize: "13px", textAlign: "left" }}>
-                  Haz clic en el mapa para situar la experiencia o busca el lugar aquí
-                  <Search
-                    size={14}
-                    strokeWidth={2.2}
-                    aria-hidden="true"
-                    style={{
-                      display: "inline-block",
-                      verticalAlign: "text-bottom",
-                      marginLeft: 5,
-                      color: "var(--pine)",
-                    }}
-                  />
-                </span>
-              )}
-              <button
-                type="button"
-                className="selecting-location-cancel-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (bannerSearchOpen) {
+            {bannerSearchOpen ? (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <LocationSearch
+                  autoFocus
+                  value={bannerQuery}
+                  onChange={setBannerQuery}
+                  onSelect={(lat, lng, name) => {
                     setBannerSearchOpen(false);
                     setBannerQuery("");
-                  } else {
-                    onCancelSelectingLocation?.();
-                  }
-                }}
-                title={bannerSearchOpen ? "Volver" : "Cancelar selección (Esc)"}
-                aria-label="Cancelar"
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  width: 24,
-                  height: 24,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--muted)",
-                  cursor: "pointer",
-                  padding: 0,
-                  flexShrink: 0,
-                }}
-              >
-                <X size={16} strokeWidth={2.2} />
-              </button>
-            </div>
+                    onMapClick?.(lat, lng, name);
+                  }}
+                  placeholder="Buscar ciudad, parque, lugar..."
+                />
+              </div>
+            ) : (
+              <span className="selecting-location-text">
+                Haz clic en el mapa para situar la experiencia o busca el lugar aquí
+                <Search
+                  size={14}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                  style={{
+                    display: "inline-block",
+                    verticalAlign: "text-bottom",
+                    marginLeft: 5,
+                    color: "var(--pine)",
+                  }}
+                />
+              </span>
+            )}
+            <button
+              type="button"
+              className="selecting-location-cancel-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (bannerSearchOpen) {
+                  setBannerSearchOpen(false);
+                  setBannerQuery("");
+                } else {
+                  onCancelSelectingLocation?.();
+                }
+              }}
+              title={bannerSearchOpen ? "Volver" : "Cancelar selección (Esc)"}
+              aria-label="Cancelar"
+              style={{
+                background: "transparent",
+                border: "none",
+                width: 24,
+                height: 24,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--muted)",
+                cursor: "pointer",
+                padding: 0,
+                flexShrink: 0,
+              }}
+            >
+              <X size={16} strokeWidth={2.2} />
+            </button>
           </div>
         </div>
       )}
@@ -1109,6 +1101,7 @@ export const WorldMap = memo(function WorldMap({
         minNativeZoom={1}
         maxZoom={12}
         noWrap={true}
+        bounds={WORLD_MAX_BOUNDS}
         keepBuffer={keepBuffer}
         updateWhenIdle={false}
         updateInterval={50}

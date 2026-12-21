@@ -42,11 +42,11 @@ ${bgRect}  <g transform="translate(${offsetX.toFixed(2)}, ${offsetY.toFixed(2)})
     <path d="M8 52 L32 12 L44 32 Z" fill="url(#g1)"/>
     <path d="M20 60 L40.4 26 L56 52 Z" fill="url(#g2)"/>
     <defs>
-      <linearGradient id="g1" x1="8" y1="12" x2="44" y2="52">
+      <linearGradient id="g1" x1="8" y1="12" x2="44" y2="52" gradientUnits="userSpaceOnUse">
         <stop stop-color="#5c9b7d"/>
         <stop offset="1" stop-color="#245f52"/>
       </linearGradient>
-      <linearGradient id="g2" x1="20" y1="26" x2="56" y2="60">
+      <linearGradient id="g2" x1="20" y1="26" x2="56" y2="60" gradientUnits="userSpaceOnUse">
         <stop stop-color="#9570c7"/>
         <stop offset="1" stop-color="#5b3a8c"/>
       </linearGradient>
@@ -81,14 +81,14 @@ async function generate() {
   const svgMask1024 = getSvgContent({ size: 1024, bg: false, ratio: 0.375 });
   fs.writeFileSync('public/icon-maskable-1024.svg', svgMask1024);
 
-  // 2. Render PNGs with 300 DPI supersampling for razor-sharp rendering on high-DPI screens
-  await sharp(Buffer.from(svg192), { density: 300 })
+  // 2. Render PNGs with high-DPI supersampling (600 DPI for 180/192/512, 300 DPI for 1024) for razor-sharp rendering
+  await sharp(Buffer.from(svg192), { density: 600 })
     .resize(192, 192, { kernel: sharp.kernel.lanczos3 })
     .png({ compressionLevel: 9 })
     .toFile('public/icon-192.png');
   console.log('Generated public/icon-192.png');
 
-  await sharp(Buffer.from(svg512), { density: 300 })
+  await sharp(Buffer.from(svg512), { density: 600 })
     .resize(512, 512, { kernel: sharp.kernel.lanczos3 })
     .png({ compressionLevel: 9 })
     .toFile('public/icon-512.png');
@@ -102,14 +102,14 @@ async function generate() {
 
   // Maskable PNGs MUST have solid #faf8f1 background (matches manifest background_color)
   // to prevent Android adaptive icons and splash screens from rendering black background with borders
-  await sharp(Buffer.from(svgMask192), { density: 300 })
+  await sharp(Buffer.from(svgMask192), { density: 600 })
     .flatten({ background: '#faf8f1' })
     .resize(192, 192, { kernel: sharp.kernel.lanczos3 })
     .png({ compressionLevel: 9 })
     .toFile('public/icon-maskable-192.png');
   console.log('Generated public/icon-maskable-192.png');
 
-  await sharp(Buffer.from(svgMask512), { density: 300 })
+  await sharp(Buffer.from(svgMask512), { density: 600 })
     .flatten({ background: '#faf8f1' })
     .resize(512, 512, { kernel: sharp.kernel.lanczos3 })
     .png({ compressionLevel: 9 })
@@ -125,7 +125,7 @@ async function generate() {
 
   // 3. apple-touch-icon.png (180x180 with solid #faf8f1 background for iOS)
   const svgApple = getSvgContent({ size: 180, bg: false, ratio: 0.375 });
-  await sharp(Buffer.from(svgApple), { density: 300 })
+  await sharp(Buffer.from(svgApple), { density: 600 })
     .flatten({ background: '#faf8f1' })
     .resize(180, 180, { kernel: sharp.kernel.lanczos3 })
     .png({ compressionLevel: 9 })

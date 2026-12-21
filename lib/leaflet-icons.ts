@@ -47,25 +47,23 @@ function renderExperienceInnerHtml(name: string, size = 18): string {
 }
 
 const expIconCache = new Map<string, L.DivIcon>();
-const expClusterIconCache = new Map<string, L.DivIcon>();
+let expClusterIcon: L.DivIcon | null = null;
 
 /**
  * Pure-string DivIcon generator for clustered WorldMap experience markers.
  */
-export function getExperienceClusterIcon(count: number): L.DivIcon {
-  const label = count > 99 ? "99+" : String(count);
-  const cached = expClusterIconCache.get(label);
-  if (cached) return cached;
+export function getExperienceClusterIcon(_count?: number): L.DivIcon {
+  void _count;
+  if (expClusterIcon) return expClusterIcon;
 
-  const html = `<div style="width:100%;height:100%;display:flex;justify-content:center;align-items:center"><span class="summit-pin summit-pin--experience summit-pin--experience-cluster" style="display:inline-flex;justify-content:center;align-items:center;pointer-events:none">${label}</span></div>`;
-  const icon = L.divIcon({
+  const html = `<div style="width:100%;height:100%;display:flex;justify-content:center;align-items:center"><span class="summit-pin summit-pin--experience summit-pin--experience-cluster" aria-hidden="true"></span></div>`;
+  expClusterIcon = L.divIcon({
     className: "experience-hitbox experience-cluster-hitbox",
     html,
-    iconSize: [40, 40],
-    iconAnchor: [20, 20],
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
   });
-  expClusterIconCache.set(label, icon);
-  return icon;
+  return expClusterIcon;
 }
 
 /**

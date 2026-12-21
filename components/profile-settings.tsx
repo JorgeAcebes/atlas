@@ -385,7 +385,7 @@ export function ProfileSettings({
                   />
                 </div>
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <label
                   htmlFor="profile-settings-username"
                   style={{

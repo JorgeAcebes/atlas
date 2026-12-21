@@ -102,12 +102,13 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
     }, 200);
   }, []);
 
-  const showToast = useCallback((message: string, durationMs = 3500) => {
+  const showToast = useCallback((message: string, durationMs?: number) => {
     const trimmed = message.trim();
     if (!trimmed) {
       clearToast();
       return;
     }
+    const effectiveDuration = durationMs ?? (trimmed.length > 60 ? 4500 : 3500);
     if (noticeTimerRef.current) {
       clearTimeout(noticeTimerRef.current);
       noticeTimerRef.current = null;
@@ -131,7 +132,7 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
         }
         noticeExitTimerRef.current = null;
       }, 200);
-    }, durationMs);
+    }, effectiveDuration);
   }, [clearToast]);
 
   const hasActiveUploads = jobs.some((j) => j.status === "uploading");

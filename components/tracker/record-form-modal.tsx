@@ -282,31 +282,51 @@ export function RecordFormModal({
 
   const onFilesChanged = (event: React.ChangeEvent<HTMLInputElement>) => {
     const nextFiles = Array.from(event.target.files ?? []);
+    const validFiles = nextFiles.filter((f) => !f.type || f.type.startsWith("image/"));
     const currentTotal =
       existingRecordPhotos.length + galleryPhotosToAdd.length + files.length;
+    const remainingSlots = Math.max(0, 4 - currentTotal);
 
-    if (currentTotal + nextFiles.length > 4) {
-      const remainingSlots = Math.max(0, 4 - currentTotal);
+    if (currentTotal + validFiles.length > 4) {
+      if (remainingSlots === 0) {
+        onNotice("Máximo 4 fotos por registro. Ya has alcanzado el límite de 4 fotos.");
+        event.target.value = "";
+        return;
+      }
+
+      const filesToAdd = validFiles.slice(0, remainingSlots);
+      filesToAdd.forEach((f) => {
+        if (f.type.startsWith("image/")) {
+          void precompressPhotoFile(f);
+        }
+      });
+      setFiles((prev) => [...prev, ...filesToAdd]);
+      if (!isDateUnknown && !isDateModified && filesToAdd[0]?.lastModified) {
+        setClimbDate(new Date(filesToAdd[0].lastModified));
+      }
       onNotice(
-        remainingSlots > 0
-          ? `Máximo 4 fotos por registro. Solo puedes añadir ${remainingSlots} foto${remainingSlots !== 1 ? "s" : ""} más.`
-          : "Máximo 4 fotos por registro. Ya has alcanzado el límite de 4 fotos."
+        remainingSlots === 4
+          ? "Máximo 4 fotos por registro. Solo se pueden subir 4 fotos; se han añadido las 4 primeras seleccionadas."
+          : `Máximo 4 fotos por registro. Solo se pueden subir 4 fotos; se ha${
+              filesToAdd.length === 1
+                ? " añadido la primera foto seleccionada"
+                : `n añadido las ${filesToAdd.length} primeras fotos seleccionadas`
+            }.`
       );
       event.target.value = "";
       return;
     }
 
-    const remainingSlots = Math.max(0, 4 - currentTotal);
-    const filesToAdd = nextFiles.slice(0, remainingSlots);
-    filesToAdd.forEach((f) => {
+    validFiles.forEach((f) => {
       if (f.type.startsWith("image/")) {
         void precompressPhotoFile(f);
       }
     });
-    setFiles((prev) => [...prev, ...filesToAdd]);
-    if (!isDateUnknown && !isDateModified && filesToAdd[0]?.lastModified) {
-      setClimbDate(new Date(filesToAdd[0].lastModified));
+    setFiles((prev) => [...prev, ...validFiles]);
+    if (!isDateUnknown && !isDateModified && validFiles[0]?.lastModified) {
+      setClimbDate(new Date(validFiles[0].lastModified));
     }
+    event.target.value = "";
   };
 
   const buildSnapshot = (): RecordFormDraft => ({

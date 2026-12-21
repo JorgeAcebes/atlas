@@ -49,6 +49,105 @@ type Props = {
 
 const peakEntries = Object.values(peakByCode);
 
+const WORLD_SOUTH_LAT = -85.05112878;
+const WORLD_NORTH_LAT = 85.05112878;
+const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
+  [WORLD_SOUTH_LAT, -180],
+  [WORLD_NORTH_LAT, 180],
+];
+
+function computeCoverMinZoom(width: number, height: number): number {
+  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
+}
+
+function CollectiveWorldBoundsGuard() {
+  const map = useMap();
+
+  useEffect(() => {
+    let isSyncing = false;
+
+    const syncBounds = () => {
+      if (isSyncing) return;
+      const { x: W, y: H } = map.getSize();
+      if (W <= 0 || H <= 0) return;
+
+      isSyncing = true;
+      try {
+        const minZ = computeCoverMinZoom(W, H);
+        if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
+          map.setMinZoom(minZ);
+        }
+        map.setMaxBounds(WORLD_MAX_BOUNDS);
+        if (map.getZoom() < minZ - 1e-4) {
+          map.setView(map.getCenter(), minZ, { animate: false });
+        }
+        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+      } finally {
+        isSyncing = false;
+      }
+    };
+
+    const clampDragOffsetLimit = () => {
+      const dragging = map.dragging as unknown as { _offsetLimit?: L.Bounds | null };
+      const limit = dragging?._offsetLimit;
+      if (!limit?.min || !limit?.max) return;
+
+      const { x: W, y: H } = map.getSize();
+      const z = map.getZoom();
+      const southY = map.project([WORLD_SOUTH_LAT, 0], z).y;
+      const northY = map.project([WORLD_NORTH_LAT, 0], z).y;
+      const worldWidth = map.project([0, 180], z).x - map.project([0, -180], z).x;
+
+      const southContainerY = map.latLngToContainerPoint([WORLD_SOUTH_LAT, 0]).y;
+      const northContainerY = map.latLngToContainerPoint([WORLD_NORTH_LAT, 0]).y;
+      const strictMinY = Math.min(0, H - southContainerY);
+      const strictMaxY = Math.max(0, -northContainerY);
+      limit.min.y = Math.max(limit.min.y, strictMinY);
+      limit.max.y = Math.min(limit.max.y, strictMaxY);
+
+      const westContainerX = map.latLngToContainerPoint([0, -180]).x;
+      const eastContainerX = map.latLngToContainerPoint([0, 180]).x;
+      const strictMinX = Math.min(0, W - eastContainerX);
+      const strictMaxX = Math.max(0, -westContainerX);
+      limit.min.x = Math.max(limit.min.x, strictMinX);
+      limit.max.x = Math.min(limit.max.x, strictMaxX);
+
+      if (southY - northY <= H) {
+        limit.min.y = 0;
+        limit.max.y = 0;
+      }
+
+      if (worldWidth <= W) {
+        limit.min.x = 0;
+        limit.max.x = 0;
+      }
+    };
+
+    syncBounds();
+    map.on("zoomend", syncBounds);
+    map.on("resize", syncBounds);
+    map.on("dragstart", clampDragOffsetLimit);
+
+    let observer: ResizeObserver | null = null;
+    const container = map.getContainer();
+    if (typeof ResizeObserver !== "undefined" && container) {
+      observer = new ResizeObserver(() => {
+        syncBounds();
+      });
+      observer.observe(container);
+    }
+
+    return () => {
+      observer?.disconnect();
+      map.off("zoomend", syncBounds);
+      map.off("resize", syncBounds);
+      map.off("dragstart", clampDragOffsetLimit);
+    };
+  }, [map]);
+
+  return null;
+}
+
 function CollectiveMarkers({
   isPeaks,
   showExperiences,
@@ -807,14 +906,15 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         ) : (
           <MapContainer
             key={isPeaks ? "map-peaks" : "map-countries"}
-            className="map"
+            className={isPeaks ? "map" : "map map-world"}
             center={isPeaks ? [40.4168, -3.7038] : [20, 0]}
             zoom={isPeaks ? 5 : 2}
             renderer={canvasRenderer}
             preferCanvas={true}
             scrollWheelZoom={true}
-            zoomSnap={1}
-            zoomDelta={1}
+            worldCopyJump={false}
+            zoomSnap={isPeaks ? 1 : 0.1}
+            zoomDelta={isPeaks ? 1 : 0.5}
             wheelPxPerZoomLevel={60}
             wheelDebounceTime={25}
             inertia={inertiaOptions.inertia}
@@ -822,11 +922,12 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
             easeLinearity={inertiaOptions.easeLinearity}
             bounceAtZoomLimits={false}
-            minZoom={isPeaks ? 5 : 2}
+            minZoom={isPeaks ? 5 : 1}
             maxZoom={isPeaks ? 10 : 12}
-            maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : [[-85, -180], [85, 180]]}
+            maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : WORLD_MAX_BOUNDS}
             maxBoundsViscosity={isPeaks ? 0.5 : 1.0}
           >
+            {!isPeaks && <CollectiveWorldBoundsGuard />}
             <MapZoomListener onInteractionStart={clearHoverState} />
             <SweepOverlay searchedId={searchedId} layerRefs={layerRefs} />
             {isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} />}
@@ -834,8 +935,11 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               crossOrigin="anonymous"
-              minZoom={isPeaks ? 4 : 1}
+              minZoom={isPeaks ? 4 : 0}
+              minNativeZoom={isPeaks ? undefined : 1}
               maxZoom={isPeaks ? 10 : 12}
+              noWrap={!isPeaks}
+              bounds={isPeaks ? undefined : WORLD_MAX_BOUNDS}
               keepBuffer={keepBuffer}
               updateWhenIdle={false}
               updateInterval={50}

@@ -1,5 +1,5 @@
-const CACHE_VERSION = "v15";
-const CACHE_NAME = "atlas-cache-v15";
+const CACHE_VERSION = "v16";
+const CACHE_NAME = "atlas-cache-v16";
 const PHOTOS_CACHE = `atlas-photos-${CACHE_VERSION}`;
 const TILES_CACHE = `atlas-tiles-${CACHE_VERSION}`;
 

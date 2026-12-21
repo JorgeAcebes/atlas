@@ -355,7 +355,7 @@ describe("Peaks Zoom Resilience, Pinch Performance & First-Time Map Focus Scroll
 
     // TileLayer minZoom stays below MapContainer minZoom to avoid mid-zoom tile wiping
     expect(spainContent).toMatch(/<TileLayer[\s\S]*minZoom=\{4\}/);
-    expect(collectiveContent).toMatch(/<TileLayer[\s\S]*minZoom=\{isPeaks \? 4 : 1\}/);
+    expect(collectiveContent).toMatch(/<TileLayer[\s\S]*minZoom=\{isPeaks \? 4 : 0\}/);
 
     // SpainPeakMarkersLayer mirrors WorldMap viewport culling (hidden below zoom 8)
     expect(spainContent).toMatch(/SpainPeakMarkersLayer[\s\S]*useMapEvents\(\{\s*zoomend:\s*syncViewport/);

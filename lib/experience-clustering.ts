@@ -29,6 +29,14 @@ interface InternalCluster<T extends ClusterableExperience> {
 }
 
 /**
+ * Adaptive pixel clustering radius: groups aggressively when zoomed out and
+ * tightens smoothly as the user zooms in.
+ */
+export function getAdaptiveClusterRadiusPx(zoom: number): number {
+  return Math.round(Math.max(28, Math.min(130, 140 - zoom * 10)));
+}
+
+/**
  * Spatial grid clustering in screen pixel space for WorldMap experience markers.
  * Keeps clustering O(n) while dissolving clusters smoothly when zoomed in (>= maxClusterZoom).
  */
@@ -40,7 +48,7 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
   if (!records || records.length === 0) return [];
 
   const maxClusterZoom = options.maxClusterZoom ?? 13;
-  const radiusPx = Math.max(12, options.radiusPx ?? 44);
+  const radiusPx = Math.max(12, options.radiusPx ?? getAdaptiveClusterRadiusPx(options.zoom));
 
   if (records.length === 1 || options.zoom >= maxClusterZoom) {
     return records.map((r, idx) => ({
@@ -118,6 +126,43 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
         bucket.push(created);
       } else {
         grid.set(cellKey, [created]);
+      }
+    }
+  }
+
+  // Lightweight post-pass consolidation: merge any pair of clusters whose
+  // projected centroids lie within radiusPx so nearby dots never crowd when zoomed out.
+  if (options.zoom < maxClusterZoom && clusters.length > 1) {
+    const MAX_CONSOLIDATION_PASSES = 10;
+    let pass = 0;
+    let merged = true;
+    while (merged && pass < MAX_CONSOLIDATION_PASSES && clusters.length > 1) {
+      merged = false;
+      pass++;
+      for (let i = 0; i < clusters.length; i++) {
+        const a = clusters[i];
+        for (let j = i + 1; j < clusters.length; j++) {
+          const b = clusters[j];
+          const distX = a.xMean - b.xMean;
+          const distY = a.yMean - b.yMean;
+          if (distX * distX + distY * distY <= radiusSq) {
+            a.records.push(...b.records);
+            const n = a.records.length;
+            a.xSum += b.xSum;
+            a.ySum += b.ySum;
+            a.xMean = a.xSum / n;
+            a.yMean = a.ySum / n;
+            a.latSum += b.latSum;
+            a.lngSum += b.lngSum;
+            if (b.minLat < a.minLat) a.minLat = b.minLat;
+            if (b.maxLat > a.maxLat) a.maxLat = b.maxLat;
+            if (b.minLng < a.minLng) a.minLng = b.minLng;
+            if (b.maxLng > a.maxLng) a.maxLng = b.maxLng;
+            clusters.splice(j, 1);
+            j--;
+            merged = true;
+          }
+        }
       }
     }
   }

@@ -114,7 +114,10 @@ describe("Desktop Map Rendering Optimization & Spain Map 0,0 Zero-Island Prevent
       expect(worldMapContent).toContain("updateInterval={50}");
       expect(worldMapContent).toContain("updateWhenIdle={false}");
       expect(worldMapContent).toContain("scrollWheelZoom={true}");
-      expect(worldMapContent).toContain("zoomSnap={isCompactMobile ? 0.25 : 1}");
+      expect(worldMapContent).toContain("zoomSnap={0.1}");
+      expect(worldMapContent).toContain("zoomDelta={0.5}");
+      expect(worldMapContent).toContain("worldCopyJump={false}");
+      expect(worldMapContent).toContain("noWrap={true}");
       expect(worldMapContent).toContain("updateWhenZooming={isMobileOrTablet() ? undefined : false}");
       expect(worldMapContent).not.toContain("if (!isMobileOrTablet()) return;");
     });

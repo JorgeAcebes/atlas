@@ -3,6 +3,36 @@
 import { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 
+const WORLD_SOUTH_LAT = -85.05112878;
+const WORLD_NORTH_LAT = 85.05112878;
+const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
+  [WORLD_SOUTH_LAT, -180],
+  [WORLD_NORTH_LAT, 180],
+];
+
+function computeCoverMinZoom(width: number, height: number): number {
+  return Math.max(Math.log2(width / 256), Math.log2(height / 256)) + 0.005;
+}
+
+function mercatorY(latDeg: number): number {
+  const rad = (latDeg * Math.PI) / 180;
+  return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2;
+}
+
+function computeRawFitZoom(
+  width: number,
+  height: number,
+  southLat: number,
+  northLat: number,
+  padX: number,
+  padY: number
+): number {
+  const innerW = Math.max(1, width - padX * 2);
+  const innerH = Math.max(1, height - padY * 2);
+  const dy = Math.max(1e-6, Math.abs(mercatorY(southLat) - mercatorY(northLat)));
+  return Math.min(Math.log2(innerW / 256), Math.log2(innerH / (256 * dy)));
+}
+
 export function FitWorld({
   isActive,
   persistSessionState = true,
@@ -26,13 +56,20 @@ export function FitWorld({
         hasFittedRef.current = true;
         map.invalidateSize({ animate: false, pan: false });
 
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        const coverMinZoom = computeCoverMinZoom(width, height);
+        map.setMinZoom(coverMinZoom);
+        map.setMaxBounds(WORLD_MAX_BOUNDS);
+
         if (persistSessionState && typeof window !== "undefined" && window.location.hash.startsWith("#panel=")) {
           try {
             const saved = sessionStorage.getItem("mapState_world");
             if (saved) {
               const { zoom, center } = JSON.parse(saved);
               if (Number.isFinite(zoom) && Number.isFinite(center?.lat) && Number.isFinite(center?.lng)) {
-                map.setView(center, zoom, { animate: false });
+                map.setView(center, Math.max(coverMinZoom, zoom), { animate: false });
+                map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
                 return;
               }
             }
@@ -59,21 +96,18 @@ export function FitWorld({
             { padding: [0, 0], animate: false }
           );
         }
-        const fittedZoom = map.getZoom();
-        if (Number.isFinite(fittedZoom)) {
-          const isCompactMobile =
-            typeof window !== "undefined" &&
-            window.innerWidth <= 700 &&
-            container.clientHeight <= 470;
-          const targetZoom =
-            aspectRatio > 1
-              ? Math.min(3, Math.max(2, Math.floor(fittedZoom) + 1))
-              : isCompactMobile
-                ? 1.5
-                : 2;
-          const targetLat = targetZoom >= 3 ? 24 : 26;
-          map.setView([targetLat, 0], targetZoom, { animate: false });
-        }
+
+        const rawFittedZoom =
+          aspectRatio > 1
+            ? computeRawFitZoom(width, height, -60, 78, 24, 24)
+            : computeRawFitZoom(width, height, -60, 80, 0, 0);
+        const targetZoom =
+          aspectRatio > 1
+            ? Math.max(coverMinZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
+            : coverMinZoom;
+        const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 24 : 26) : 0;
+        map.setView([targetLat, 0], Math.max(coverMinZoom, targetZoom), { animate: false });
+        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } else if (attempts < 20) {
         attempts++;
         rafId = requestAnimationFrame(tryFit);

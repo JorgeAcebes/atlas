@@ -889,28 +889,24 @@ export function useRecordMutations({
         p.taken_on === ascent.achieved_on &&
         (p.summit_id === expectedSummitId || p.summit_id === selected.id)
     );
-    if (existingPhotos.length + nextFiles.length > 4) {
-      const remainingSlots = Math.max(0, 4 - existingPhotos.length);
-      setNotice(
-        remainingSlots > 0
-          ? `Máximo 4 fotos por registro. Solo puedes añadir ${remainingSlots} foto${remainingSlots !== 1 ? "s" : ""} más (ya tienes ${existingPhotos.length}).`
-          : "Máximo 4 fotos por registro. Ya has alcanzado el límite de 4 fotos."
-      );
+    const validNextFiles = nextFiles.filter((f) => !f.type || f.type.startsWith("image/"));
+    const remainingSlots = Math.max(0, 4 - existingPhotos.length);
+    const exceededLimit = existingPhotos.length + validNextFiles.length > 4;
+
+    if (remainingSlots === 0) {
+      setNotice("Máximo 4 fotos por registro. Ya has alcanzado el límite de 4 fotos.");
       event.target.value = "";
       return;
     }
 
-    const remainingSlots = Math.max(0, 4 - existingPhotos.length);
-    const sortedFilesWithTime = await sortFilesByCaptureTime(nextFiles, ascent.achieved_on);
-    const filesToUpload = sortedFilesWithTime
-      .slice(0, remainingSlots)
-      .filter(({ file }) => !file.type || file.type.startsWith("image/"));
-
+    const cappedFiles = validNextFiles.slice(0, remainingSlots);
     event.target.value = "";
-    if (filesToUpload.length === 0) {
+    if (cappedFiles.length === 0) {
       setNotice("No se seleccionaron imágenes válidas.");
       return;
     }
+
+    const filesToUpload = await sortFilesByCaptureTime(cappedFiles, ascent.achieved_on);
 
     if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
       const queuedItems: QueuedPhotoItem[] = filesToUpload.map(({ file, shotAt }) => ({
@@ -935,9 +931,13 @@ export function useRecordMutations({
 
       setPhotos((prev) => sortPhotosByTime([...prev, ...optimisticPhotos]));
       setNotice(
-        queuedItems.length === 1
-          ? "Foto añadida. Subiendo en segundo plano..."
-          : "Fotos añadidas. Subiendo en segundo plano..."
+        exceededLimit
+          ? queuedItems.length === 1
+            ? "Máximo 4 fotos por registro. Solo se pueden subir 4 fotos; se ha subido la primera foto seleccionada."
+            : `Máximo 4 fotos por registro. Solo se pueden subir 4 fotos; se han subido las ${queuedItems.length} primeras fotos seleccionadas.`
+          : queuedItems.length === 1
+            ? "Foto añadida. Subiendo en segundo plano..."
+            : "Fotos añadidas. Subiendo en segundo plano..."
       );
 
       enqueuePhotoUpload({

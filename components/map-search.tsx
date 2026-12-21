@@ -63,6 +63,37 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
     setResults(matches);
   }, [query, items]);
 
+  const selectItem = (item: SearchItem) => {
+    // The scan belongs to the destination, not the click. Listening before
+    // starting the flight makes the callback work for both flyTo variants.
+    const requestId = ++searchRequestRef.current;
+    const notifyArrival = () => {
+      // A later result may have interrupted this flight. Its moveend event
+      // still arrives, but it must not start an additional scan.
+      if (searchRequestRef.current !== requestId) return;
+      // Breve margen de un frame tras moveend para que el canvas quede asentado
+      setTimeout(() => {
+        if (searchRequestRef.current === requestId) {
+          onSelect(item);
+        }
+      }, 100);
+    };
+    const targetBounds = item.bounds ?? item.getBounds?.();
+    if (targetBounds) {
+      map.once("moveend", notifyArrival);
+      map.flyToBounds(targetBounds, { padding: [20, 20], maxZoom: 10, duration: 0.8 });
+    } else if (item.coordinates) {
+      map.once("moveend", notifyArrival);
+      map.flyTo(item.coordinates, 10, { duration: 0.8 });
+    } else {
+      onSelect(item);
+    }
+    inputRef.current?.blur();
+    setExpanded(false);
+    setQuery("");
+    setResults([]);
+  };
+
   return (
     <div 
       ref={divRef} 
@@ -130,18 +161,39 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
           <input 
             ref={inputRef}
             type="text" 
+            enterKeyHint="search"
             placeholder={placeholder} 
             value={query}
             onChange={e => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (results.length > 0) {
+                  selectItem(results[0]);
+                } else {
+                  inputRef.current?.blur();
+                }
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                inputRef.current?.blur();
+                setExpanded(false);
+                setQuery("");
+                setResults([]);
+              }
+            }}
             onFocus={() => {
               if (window.innerWidth <= 768) {
                 const mapSection = document.querySelector(".map-section");
                 if (mapSection) {
-                  mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+                  const rect = mapSection.getBoundingClientRect();
+                  if (rect.top < -24 || rect.top > 120) {
+                    mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }
                 }
               }
             }}
-            style={{ border: "none", outline: "none", padding: "4px 8px", width: "100%", background: "transparent", fontSize: 14 }}
+            style={{ border: "none", outline: "none", padding: "4px 8px", width: "100%", background: "transparent", color: "#1f2937", fontSize: 14 }}
           />
         )}
       </div>
@@ -153,35 +205,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
               style={{ padding: "10px 14px", cursor: "pointer", borderBottom: i < results.length - 1 ? "1px solid #f0f0f0" : "none", transition: "background 0.1s" }}
               onMouseEnter={e => e.currentTarget.style.background = "#f5f5f5"}
               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
-              onClick={() => {
-                // The scan belongs to the destination, not the click. Listening before
-                // starting the flight makes the callback work for both flyTo variants.
-                const requestId = ++searchRequestRef.current;
-                const notifyArrival = () => {
-                  // A later result may have interrupted this flight. Its moveend event
-                  // still arrives, but it must not start an additional scan.
-                  if (searchRequestRef.current !== requestId) return;
-                  // Breve margen de un frame tras moveend para que el canvas quede asentado
-                  setTimeout(() => {
-                    if (searchRequestRef.current === requestId) {
-                      onSelect(item);
-                    }
-                  }, 100);
-                };
-                const targetBounds = item.bounds ?? item.getBounds?.();
-                if (targetBounds) {
-                  map.once("moveend", notifyArrival);
-                  map.flyToBounds(targetBounds, { padding: [20, 20], maxZoom: 10, duration: 0.8 });
-                } else if (item.coordinates) {
-                  map.once("moveend", notifyArrival);
-                  map.flyTo(item.coordinates, 10, { duration: 0.8 });
-                } else {
-                  onSelect(item);
-                }
-                setExpanded(false);
-                setQuery("");
-                setResults([]);
-              }}
+              onClick={() => selectItem(item)}
             >
               <div style={{ fontSize: 13, fontWeight: 500, color: "#333" }}>{item.name}</div>
               {item.nameLocal && item.nameLocal !== item.name && (

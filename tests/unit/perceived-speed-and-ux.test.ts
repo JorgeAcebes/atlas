@@ -87,11 +87,12 @@ describe("Percepción instantánea de fotos en el feed y Service Worker v14", ()
     expect(css).toContain(".feed-skeleton-card");
 
     expect(preloader).toContain("ATLAS_PHOTOS_CACHE_NAME");
-    expect(preloader).toContain("atlas-photos-v15");
+    expect(preloader).toContain("atlas-photos-v16");
     expect(preloader).toContain("img.decode()");
     expect(preloader).toContain("seedPhotoServiceWorkerCache");
 
-    expect(sw).toContain('CACHE_VERSION = "v15"');
+    expect(sw).toContain('CACHE_VERSION = "v16"');
+    expect(sw).toContain('CACHE_NAME = "atlas-cache-v16"');
     expect(sw).toContain("MAX_PHOTO_CACHE_ENTRIES = 250");
     expect(sw).toContain("MAX_TILE_CACHE_ENTRIES = 600");
   });
@@ -165,8 +166,9 @@ describe("Fluidez de mapas, hover SVG aislado, zoom mundial y TopoJSON", () => {
 
     expect(world).toContain("<HoverHighlightBridge");
     expect(spain).toContain("<HoverHighlightBridge");
-    expect(world).toContain("[-85, -180]");
-    expect(bounds).toContain("Math.floor(fittedZoom) + 1");
+    expect(world).toContain("-85.05112878");
+    expect(world).toContain("WORLD_MAX_BOUNDS");
+    expect(bounds).toContain("Math.floor(rawFittedZoom) + 1");
   });
 
   it("TopoJSON simplificados preservan los 195 países resolubles, las 52 provincias y geometría válida", () => {
@@ -209,23 +211,33 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
   });
 
-  it("WorldMap permite zoom-out completo (0.5) en móvil compacto manteniendo zoom 2 en escritorio y sin franja superior", () => {
+  it("WorldMap aplica coverMinZoom dinámico, zoomSnap={0.1}, worldCopyJump={false} y bounds={WORLD_MAX_BOUNDS}", () => {
     const world = readFile("components/world-map.tsx");
     const collective = readFile("components/collective-map.tsx");
     const bounds = readFile("lib/leaflet-bounds.ts");
     const mapsCss = readFile("styles/maps.css");
 
-    expect(world).toContain("minZoom={isCompactMobile ? 0.5 : 2}");
-    expect(world).toContain("zoomSnap={isCompactMobile ? 0.25 : 1}");
+    expect(world).toContain('className="map map-world"');
+    expect(world).toContain("computeCoverMinZoom");
+    expect(world).toContain("zoomSnap={0.1}");
+    expect(world).toContain("zoomDelta={0.5}");
+    expect(world).toContain("worldCopyJump={false}");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");
     expect(world).toContain("noWrap={true}");
+    expect(world).toContain("bounds={WORLD_MAX_BOUNDS}");
+    expect(world).toContain("maxBounds={WORLD_MAX_BOUNDS}");
     expect(world).toContain("maxBoundsViscosity={1.0}");
-    expect(collective).toContain("minZoom={isPeaks ? 5 : 2}");
+    expect(collective).toContain("minZoom={isPeaks ? 5 : 1}");
+    expect(collective).toContain("minZoom={isPeaks ? 4 : 0}");
+    expect(collective).toContain("noWrap={!isPeaks}");
+    expect(collective).toContain("WORLD_MAX_BOUNDS");
+    expect(collective).toContain("CollectiveWorldBoundsGuard");
     expect(collective).toContain("maxBoundsViscosity={isPeaks ? 0.5 : 1.0}");
     expect(bounds).toContain("aspectRatio > 1");
-    expect(bounds).toContain("isCompactMobile");
-    expect(bounds).toContain("? 1.5");
+    expect(bounds).toContain("computeCoverMinZoom");
+    expect(bounds).toContain("computeRawFitZoom");
+    expect(bounds).toContain("coverMinZoom");
     expect(mapsCss).toContain("background: #aad3df;");
     expect(mapsCss).toContain("background-color: #aad3df;");
   });

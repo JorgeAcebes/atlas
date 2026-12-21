@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, MapPin } from 'lucide-react';
 
 export type SearchResult = {
@@ -25,7 +25,86 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const lastSelectedRef = useRef<string>(value);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightQueryRef = useRef<string | null>(null);
+  const pendingEnterSelectRef = useRef<boolean>(false);
+
+  const cancelPendingRequest = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    inFlightQueryRef.current = null;
+    pendingEnterSelectRef.current = false;
+  }, []);
+
+  const selectResult = useCallback((result: SearchResult) => {
+    const lat = parseFloat(result.lat);
+    const lng = parseFloat(result.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const name = result.name || result.display_name.split(',')[0];
+    cancelPendingRequest();
+    lastSelectedRef.current = name;
+    onChange(name);
+    setResults([]);
+    setIsOpen(false);
+    setIsLoading(false);
+    onSelect(lat, lng, name);
+    inputRef.current?.blur();
+  }, [cancelPendingRequest, onChange, onSelect]);
+
+  const runSearch = useCallback(async (trimmed: string, selectFirstOnResolve = false) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    inFlightQueryRef.current = trimmed;
+    if (selectFirstOnResolve) {
+      pendingEnterSelectRef.current = true;
+    }
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/geocoding?q=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+      if (Array.isArray(data)) {
+        const shouldAutoSelect = selectFirstOnResolve || pendingEnterSelectRef.current;
+        pendingEnterSelectRef.current = false;
+        if (shouldAutoSelect && data.length > 0) {
+          selectResult(data[0]);
+          return;
+        }
+        setResults(data);
+        setIsOpen(true);
+      } else {
+        pendingEnterSelectRef.current = false;
+        setResults([]);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      console.error("Error searching location:", err);
+      pendingEnterSelectRef.current = false;
+      setResults([]);
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        inFlightQueryRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, [selectResult]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -43,64 +122,67 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
       lastSelectedRef.current = "";
     }
     if (trimmed.length < 3 || value === lastSelectedRef.current) {
+      cancelPendingRequest();
       setResults([]);
       setIsLoading(false);
       return;
     }
 
-    const controller = new AbortController();
-    const searchPlaces = async () => {
-      setIsLoading(true);
-      try {
-        const res = await fetch(`/api/geocoding?q=${encodeURIComponent(trimmed)}`, {
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (controller.signal.aborted) return;
-        if (Array.isArray(data)) {
-          setResults(data);
-          setIsOpen(true);
-        } else {
-          setResults([]);
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
-        console.error("Error searching location:", err);
-        setResults([]);
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    const timeoutId = setTimeout(() => {
-      searchPlaces();
-    }, 1050);
+    pendingEnterSelectRef.current = false;
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      void runSearch(trimmed, false);
+    }, 450);
 
     return () => {
-      clearTimeout(timeoutId);
-      controller.abort();
+      cancelPendingRequest();
     };
-  }, [value]);
+  }, [value, cancelPendingRequest, runSearch]);
 
   return (
     <div ref={wrapperRef} style={{ position: 'relative', width: '100%', zIndex: 50, ...style }} className={className}>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <Search style={{ position: 'absolute', left: 12, color: 'var(--muted)', width: 18, height: 18 }} />
         <input
+          ref={inputRef}
           type="text"
+          enterKeyHint="search"
           autoFocus={autoFocus}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => { if (results.length > 0) setIsOpen(true); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (results.length > 0) {
+                selectResult(results[0]);
+              } else {
+                const trimmed = value.trim();
+                if (trimmed.length >= 2) {
+                  if (inFlightQueryRef.current === trimmed) {
+                    pendingEnterSelectRef.current = true;
+                  } else {
+                    if (debounceTimerRef.current) {
+                      clearTimeout(debounceTimerRef.current);
+                      debounceTimerRef.current = null;
+                    }
+                    void runSearch(trimmed, true);
+                  }
+                }
+              }
+            } else if (e.key === 'Escape') {
+              e.stopPropagation();
+              setIsOpen(false);
+            }
+          }}
           placeholder={placeholder}
           style={{
             width: '100%',
             padding: '10px 12px 10px 40px',
             borderRadius: '8px',
             border: '1px solid var(--line)',
-            background: 'var(--surface)',
+            background: 'var(--sand)',
             color: 'var(--ink)',
             outline: 'none',
           }}
@@ -142,18 +224,9 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
                 cursor: 'pointer',
                 color: 'var(--ink)'
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface)')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--sand)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              onClick={() => {
-                const lat = parseFloat(result.lat);
-                const lng = parseFloat(result.lon);
-                if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-                const name = result.name || result.display_name.split(',')[0];
-                lastSelectedRef.current = name;
-                onChange(name);
-                setIsOpen(false);
-                onSelect(lat, lng, name);
-              }}
+              onClick={() => selectResult(result)}
             >
               <MapPin style={{ width: 16, height: 16, color: 'var(--pine)', marginTop: 2, flexShrink: 0 }} />
               <div style={{ display: 'flex', flexDirection: 'column' }}>
