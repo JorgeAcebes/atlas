@@ -9,6 +9,7 @@ import { filterFeedItems } from "@/lib/feed-filter";
 import { preloadImages } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { SIGNED_OUT_EVENT } from "@/lib/events";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { useAuth } from "./auth-context";
 import { FeedItemCard } from "./feed/feed-item-card";
 import { AtlasLoader } from "./shared/atlas-loader";
@@ -173,7 +174,8 @@ export function FeedTab({
   onDisableFollowingOnly?: () => void;
 }) {
   const { profile: myProfile } = useAuth();
-  const enablePeaks = !myProfile || myProfile.enable_peaks !== false;
+  const peaksUnlocked = usePeaksUnlocked();
+  const enablePeaks = myProfile ? myProfile.enable_peaks !== false : peaksUnlocked;
   const enableCountries = !myProfile || myProfile.enable_countries !== false;
   const enableExperiences = enableCountries && (!myProfile || myProfile.enable_experiences !== false);
 

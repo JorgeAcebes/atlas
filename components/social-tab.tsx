@@ -21,6 +21,7 @@ import { SocialHero } from "@/components/social/social-hero";
 import { ConnectionsModal } from "@/components/social/connections-modal";
 import { useSocialConnections } from "@/hooks/use-social-connections";
 import { useHorizontalModeSwipe } from "@/hooks/use-horizontal-mode-swipe";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 
 const AuthDialog = dynamic(
@@ -69,7 +70,8 @@ export function SocialTab({
 }) {
   const { session, profile: myProfile, refreshProfile } = useAuth();
   const router = useRouter();
-  const enablePeaks = !myProfile || myProfile.enable_peaks !== false;
+  const peaksUnlocked = usePeaksUnlocked();
+  const enablePeaks = myProfile ? myProfile.enable_peaks !== false : peaksUnlocked;
   const enableCountries = !myProfile || myProfile.enable_countries !== false;
   const enableExperiences = enableCountries && (!myProfile || myProfile.enable_experiences !== false);
   const hasBothModes = enablePeaks && enableCountries;

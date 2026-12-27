@@ -3,6 +3,7 @@
 import { FormEvent, useState, useEffect } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { isPeaksUnlocked } from "@/lib/modality-utils";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
 
 function IconClose() {
@@ -138,10 +139,16 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
         }
       } else {
         // Sign-up attempt
+        const enablePeaksOnSignup = isPeaksUnlocked();
         const result = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined },
+          options: {
+            emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+            data: {
+              enable_peaks: enablePeaksOnSignup,
+            },
+          },
         });
 
         if (result.error) {

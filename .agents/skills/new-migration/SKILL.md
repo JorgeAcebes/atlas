@@ -12,7 +12,7 @@ Use this skill when adding or altering database tables, columns, RLS policies, o
 ## Steps
 
 1. **Determine the next contiguous 3-digit sequence number**:
-   Inspect `supabase/migrations/` and take `highest_number + 1` (currently `036` exists, so the next migration is `037`).
+   Inspect `supabase/migrations/` and take `highest_number + 1` (do not assume a hardcoded number from docs).
    Never edit frozen historical migrations `001_` through `021_`.
 
 2. **Create the SQL file with idempotent DDL and mandatory RLS**:

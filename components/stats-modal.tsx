@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { peaks } from "@/data/peaks";
 import { supabase } from "@/lib/supabase";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { getCountryForAscent, getLocationInfo, getPeakForAscent } from "@/lib/stats-utils";
 import {
   buildAllTimelines,
@@ -85,9 +86,10 @@ export function StatsModal({
   const effectiveUserId = targetProfile ? targetProfile.id : session?.user?.id;
   const canReadLocal = !isTargetOther && Boolean(session?.user?.id);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const peaksUnlocked = usePeaksUnlocked();
 
   const canShowPeaks =
-    (!myProfile || myProfile.enable_peaks !== false) &&
+    (myProfile ? myProfile.enable_peaks !== false : peaksUnlocked) &&
     (!targetProfile || targetProfile.enable_peaks !== false);
   const canShowCountries =
     (!myProfile || myProfile.enable_countries !== false) &&

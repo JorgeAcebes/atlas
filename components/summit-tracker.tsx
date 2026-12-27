@@ -22,6 +22,7 @@ import { useUploadQueue } from "@/components/upload-queue-context";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { usePendingRequests } from "@/components/use-pending-requests";
 import { useHorizontalModeSwipe } from "@/hooks/use-horizontal-mode-swipe";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { useCustomExperiences } from "./tracker/hooks/use-custom-experiences";
 import { useRecordMutations } from "./tracker/hooks/use-record-mutations";
@@ -125,8 +126,9 @@ export function SummitTracker({
   const [mounted, setMounted] = useState(false);
   const [myProfile, setMyProfile] = useState<any>(() => authProfile);
 
+  const peaksUnlocked = usePeaksUnlocked();
   const isReadOnly = Boolean(targetProfile);
-  const enablePeaks = !myProfile || myProfile.enable_peaks !== false;
+  const enablePeaks = myProfile ? myProfile.enable_peaks !== false : peaksUnlocked;
   const enableCountries = !myProfile || myProfile.enable_countries !== false;
   const targetEnablePeaks = !targetProfile || targetProfile.enable_peaks !== false;
   const targetEnableCountries = !targetProfile || targetProfile.enable_countries !== false;
@@ -1321,7 +1323,14 @@ export function SummitTracker({
       : "países visitados";
 
   return (
-    <main className={!isPeaks ? (isExp ? "mode-experiences" : "mode-countries") : undefined}>
+    <main
+      className={[
+        !isPeaks ? (isExp ? "mode-experiences" : "mode-countries") : "",
+        activeSelected ? "panel-open" : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined}
+    >
       <AppTopbar
         activeTab="map"
         mode={currentMode}

@@ -21,8 +21,8 @@ supabase/migrations/
 ...
 ├── 021_fix_experiences_rls.sql   <-- 001..021 are FROZEN (never modify/delete)
 ...
-├── 036_push_subscriptions.sql
-└── 037_<descriptive_name>.sql    <-- Next migration must be 037
+├── 039_default_enable_peaks_false.sql
+└── <NNN>_<descriptive_name>.sql    <-- Always check highest number + 1
 ```
 
 ### Critical Rules:

@@ -1,6 +1,6 @@
 # Supabase Schema Reference
 
-Detailed documentation of all public tables and storage tracking in **Atlas (47 Picos & 196 Países)** (migrations `001`–`036`).
+Detailed documentation of all public tables and storage tracking in **Atlas (47 Picos & 196 Países)** (migrations `001`–`039`).
 
 ---
 

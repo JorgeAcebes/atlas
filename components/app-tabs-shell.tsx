@@ -6,6 +6,7 @@ import { SummitTracker } from "@/components/summit-tracker";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { isStandalone } from "@/components/install-prompt";
 import { resetScrollLock } from "@/lib/scroll-lock";
+import { unlockPeaksForSession } from "@/lib/modality-utils";
 import type { SocialTab as SocialTabType } from "@/components/social-tab";
 import type { RankingTab as RankingTabType } from "@/components/ranking-tab";
 
@@ -278,6 +279,9 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isPopStateRef.current) return;
+    if (pathname === "/picos") {
+      unlockPeaksForSession();
+    }
     if (getInitialExperiencesMode()) {
       setSharedExperiencesMode(true);
     }

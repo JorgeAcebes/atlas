@@ -8,6 +8,7 @@ import { SummitTracker } from "./summit-tracker";
 import type { InitialTrackerData } from "./tracker/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { useAuth } from "./auth-context";
 import { IconLogo } from "./icons";
 
@@ -57,6 +58,7 @@ export function ProfileView({
   initialTrackerData?: InitialTrackerData | null;
 }) {
   const { session, profile: myProfile } = useAuth();
+  const peaksUnlocked = usePeaksUnlocked();
 
   if (initialProfile) {
     profileCacheByUsername[username] = { profile: initialProfile, cachedAt: Date.now() };
@@ -268,7 +270,7 @@ export function ProfileView({
   }
 
   const isMe = session?.user.id === profile.id;
-  const viewerEnablePeaks = !myProfile || myProfile.enable_peaks !== false;
+  const viewerEnablePeaks = myProfile ? myProfile.enable_peaks !== false : peaksUnlocked;
   const viewerEnableCountries = !myProfile || myProfile.enable_countries !== false;
   const targetEnablePeaks = !profile || profile.enable_peaks !== false;
   const targetEnableCountries = !profile || profile.enable_countries !== false;

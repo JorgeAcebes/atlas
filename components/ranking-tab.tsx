@@ -10,6 +10,7 @@ import { AppTopbar } from "@/components/layout/app-topbar";
 import { useAuth } from "@/components/auth-context";
 import { usePendingRequests } from "@/components/use-pending-requests";
 import { useHorizontalModeSwipe } from "@/hooks/use-horizontal-mode-swipe";
+import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { useRankingData, type ModeFilter, type ScopeFilter } from "@/hooks/use-ranking-data";
 import { RankingTable } from "@/components/ranking/ranking-table";
@@ -49,7 +50,8 @@ export function RankingTab({
 }) {
   const { session, profile: myProfile, refreshProfile } = useAuth();
   const hasPendingRequests = usePendingRequests();
-  const enablePeaks = !myProfile || myProfile.enable_peaks !== false;
+  const peaksUnlocked = usePeaksUnlocked();
+  const enablePeaks = myProfile ? myProfile.enable_peaks !== false : peaksUnlocked;
   const enableCountries = !myProfile || myProfile.enable_countries !== false;
   const hasBothModes = enablePeaks && enableCountries;
 

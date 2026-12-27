@@ -46,7 +46,7 @@ Una tarea sólo se considera concluida cuando:
 ├── public/               # Cartografía TopoJSON optimizada, iconos PWA y Service Worker (sw.js)
 ├── scripts/              # verify.mjs, verify.sh, protect-files.mjs, generación de iconos y TopoJSON
 ├── styles/               # Hojas CSS modulares importadas por app/globals.css (tokens, base, navigation, hero, maps, etc.)
-├── supabase/migrations/  # Migraciones SQL contiguas (001–036+; 001–021 congeladas) con RLS obligatorio
+├── supabase/migrations/  # Migraciones SQL contiguas (001–039+; 001–021 congeladas) con RLS obligatorio
 └── tests/                # Suites Vitest (unit, integration, deep), source-reader y mocks (@/tests/mocks)
 ```
 
@@ -67,7 +67,7 @@ Una tarea sólo se considera concluida cuando:
 
 ## 5. Reglas Críticas de Seguridad y Base de Datos
 
-1. **Inmutabilidad de Migraciones**: Las migraciones `001_` a `021_` **nunca se editan**. Cualquier cambio de esquema requiere una nueva migración correlativa (siguiente: `037_<nombre>.sql`), idempotente y con `ENABLE ROW LEVEL SECURITY`.
+1. **Inmutabilidad de Migraciones**: Las migraciones `001_` a `021_` **nunca se editan**. Cualquier cambio de esquema requiere una nueva migración correlativa (`<NNN>_<nombre>.sql`, consultando el último número en `supabase/migrations/`), idempotente y con `ENABLE ROW LEVEL SECURITY`.
 2. **Secretos Protegidos**: Los ficheros `.env*` nunca se commitean ni se exponen al cliente. Las variables accesibles en navegador deben llevar el prefijo `NEXT_PUBLIC_`.
 3. **Mocks en Pruebas**: Nunca conectar a Supabase real en tests unitarios; usar `@/tests/mocks/supabase-mock`.
 
