@@ -50,7 +50,9 @@ type Props = {
   photos?: any[];
   photosCount?: number;
   initialMode?: StatsMode;
+  experiencesActive?: boolean;
   onModeChange?: (mode: StatsMode) => void;
+  onExperiencesToggle?: (active: boolean) => void;
   onClose: () => void;
   onGoToRecord?: (summitId: string) => void;
 };
@@ -76,7 +78,9 @@ export function StatsModal({
   hiddenItems: propHiddenItems,
   photos: propPhotos,
   initialMode = "countries",
+  experiencesActive,
   onModeChange,
+  onExperiencesToggle,
   onClose,
   onGoToRecord,
 }: Props) {
@@ -98,10 +102,21 @@ export function StatsModal({
     canShowCountries &&
     (isTargetOther ? true : Boolean(session?.user?.id) && (!myProfile || myProfile.enable_experiences !== false));
 
+  const preferExperiencesRef = useRef<boolean>(
+    initialMode === "experiences" || Boolean(experiencesActive)
+  );
+  useEffect(() => {
+    if (experiencesActive !== undefined) {
+      preferExperiencesRef.current = experiencesActive;
+    }
+  }, [experiencesActive]);
+
   const [activeMode, setActiveMode] = useState<StatsMode>(() => {
     if (initialMode === "peaks" && canShowPeaks) return "peaks";
     if (initialMode === "experiences" && canShowExperiences) return "experiences";
-    if (canShowCountries) return "countries";
+    if (canShowCountries) {
+      return experiencesActive && canShowExperiences ? "experiences" : "countries";
+    }
     return canShowPeaks ? "peaks" : "countries";
   });
   const prevInitialModeRef = useRef(initialMode);
@@ -121,7 +136,13 @@ export function StatsModal({
     } else if (initialMode === "experiences") {
       setActiveMode(canShowExperiences ? "experiences" : canShowCountries ? "countries" : "peaks");
     } else if (initialMode === "countries") {
-      setActiveMode(canShowCountries ? "countries" : "peaks");
+      setActiveMode(
+        canShowCountries
+          ? preferExperiencesRef.current && canShowExperiences
+            ? "experiences"
+            : "countries"
+          : "peaks"
+      );
     }
   }, [initialMode, canShowPeaks, canShowCountries, canShowExperiences]);
 
@@ -144,6 +165,7 @@ export function StatsModal({
       if (overlayRef.current) {
         scrollPositionsRef.current[activeMode] = overlayRef.current.scrollTop;
       }
+      prevInitialModeRef.current = mode;
       setActiveMode(mode);
       if (typeof window !== "undefined") {
         try {
@@ -152,12 +174,16 @@ export function StatsModal({
           /* ignore */
         }
       }
-      React.startTransition(() => {
-        onModeChange?.(mode);
-      });
+      onModeChange?.(mode);
     },
     [activeMode, canShowPeaks, canShowCountries, canShowExperiences, onModeChange]
   );
+
+  const switchToCountriesSection = useCallback(() => {
+    const targetMode: StatsMode =
+      preferExperiencesRef.current && canShowExperiences ? "experiences" : "countries";
+    switchStatsMode(targetMode);
+  }, [canShowExperiences, switchStatsMode]);
 
   useIsomorphicLayoutEffect(() => {
     const el = overlayRef.current;
@@ -167,8 +193,11 @@ export function StatsModal({
 
   const handleToggleExperiences = useCallback(() => {
     if (!canShowExperiences) return;
-    switchStatsMode(activeMode === "experiences" ? "countries" : "experiences");
-  }, [activeMode, canShowExperiences, switchStatsMode]);
+    const next = activeMode !== "experiences";
+    preferExperiencesRef.current = next;
+    onExperiencesToggle?.(next);
+    switchStatsMode(next ? "experiences" : "countries");
+  }, [activeMode, canShowExperiences, onExperiencesToggle, switchStatsMode]);
 
   const [ascents, setAscents] = useState<any[]>(() =>
     propAscents !== undefined
@@ -302,10 +331,10 @@ export function StatsModal({
     let lastWheelTime = 0;
 
     const advanceMode = (delta: number) => {
-      // Horizontal swipe / scroll switches strictly between 47 Picos and 196 Países;
-      // Experiences is accessible exclusively through the target toggle icon.
+      // Horizontal swipe / scroll switches strictly between 47 Picos and 196 Países
+      // while preserving whether Experiences is currently enabled.
       if (delta > 0) {
-        if (activeMode === "peaks" && canShowCountries) switchStatsMode("countries");
+        if (activeMode === "peaks" && canShowCountries) switchToCountriesSection();
       } else {
         if ((activeMode === "countries" || activeMode === "experiences") && canShowPeaks) {
           switchStatsMode("peaks");
@@ -361,7 +390,7 @@ export function StatsModal({
       el.removeEventListener("touchend", handleTouchEnd);
       el.removeEventListener("wheel", handleWheel);
     };
-  }, [activeMode, galleryOpen, lightboxIndex, switchStatsMode, canShowCountries, canShowPeaks]);
+  }, [activeMode, galleryOpen, lightboxIndex, switchStatsMode, switchToCountriesSection, canShowCountries, canShowPeaks]);
 
   useEffect(() => {
     lockScroll();
@@ -680,7 +709,7 @@ export function StatsModal({
                 role="tab"
                 aria-selected={activeMode !== "peaks"}
                 className={`app-mode-btn ${activeMode !== "peaks" ? "active" : ""}`}
-                onClick={() => switchStatsMode("countries")}
+                onClick={switchToCountriesSection}
               >
                 196 Países
               </button>

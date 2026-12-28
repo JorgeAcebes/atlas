@@ -135,7 +135,10 @@ export function SocialTab({
       setStatsOpen(false);
       return;
     }
-    const handleHash = () => setStatsOpen(window.location.hash === "#estadisticas");
+    const handleHash = () => {
+      const hash = window.location.hash;
+      setStatsOpen(hash === "#estadisticas" || hash === "#galeria" || hash === "#lightbox");
+    };
     handleHash();
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("popstate", handleHash);
@@ -589,30 +592,35 @@ export function SocialTab({
           customCategories={userCustomCats}
           hiddenItems={userHiddenItems}
           initialMode={isExp ? "experiences" : currentMode}
+          experiencesActive={experiencesMode}
           onModeChange={(mode) => {
             if (mode === "peaks" && enablePeaks) {
               setCurrentMode("peaks");
-              setExperiencesMode(false);
-              onToggleExperiences?.(false);
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "peaks");
+                localStorage.setItem("last_map_path", "/picos");
+              }
               onSwitchMode?.("peaks");
-            } else if (mode === "countries" && enableCountries) {
+            } else if ((mode === "countries" || mode === "experiences") && enableCountries) {
               setCurrentMode("countries");
-              setExperiencesMode(false);
-              onToggleExperiences?.(false);
-              onSwitchMode?.("countries");
-            } else if (mode === "experiences" && enableCountries) {
-              setCurrentMode("countries");
-              setExperiencesMode(true);
-              onToggleExperiences?.(true);
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "countries");
+                localStorage.setItem("last_map_path", "/");
+              }
               onSwitchMode?.("countries");
             }
           }}
+          onExperiencesToggle={(active) => {
+            setExperiencesMode(active);
+            onToggleExperiences?.(active);
+          }}
           onClose={() => {
-            if (
-              window.location.hash === "#estadisticas" ||
-              window.location.hash === "#galeria" ||
-              window.location.hash === "#lightbox"
-            ) {
+            const hash = window.location.hash;
+            if (hash === "#lightbox") {
+              window.history.go(-3);
+            } else if (hash === "#galeria") {
+              window.history.go(-2);
+            } else if (hash === "#estadisticas") {
               window.history.back();
             }
             setStatsOpen(false);

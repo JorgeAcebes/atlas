@@ -89,8 +89,9 @@ export function RankingTab({
       };
     }
     const handleHash = () => {
-      setStatsOpen(window.location.hash === "#estadisticas");
-      setShowCollectiveMap(window.location.hash === "#mapa-colectivo");
+      const hash = window.location.hash;
+      setStatsOpen(hash === "#estadisticas" || hash === "#galeria" || hash === "#lightbox");
+      setShowCollectiveMap(hash === "#mapa-colectivo");
     };
     handleHash();
     window.addEventListener("hashchange", handleHash);
@@ -471,18 +472,29 @@ export function RankingTab({
           onModeChange={(newMode) => {
             if (newMode === "peaks" && enablePeaks) {
               setMode("peaks");
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "peaks");
+                localStorage.setItem("last_map_path", "/picos");
+                localStorage.setItem("ranking_mode", "peaks");
+              }
               onSwitchMode?.("peaks");
             } else if ((newMode === "countries" || newMode === "experiences") && enableCountries) {
               setMode("countries");
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "countries");
+                localStorage.setItem("last_map_path", "/");
+                localStorage.setItem("ranking_mode", "countries");
+              }
               onSwitchMode?.("countries");
             }
           }}
           onClose={() => {
-            if (
-              window.location.hash === "#estadisticas" ||
-              window.location.hash === "#galeria" ||
-              window.location.hash === "#lightbox"
-            ) {
+            const hash = window.location.hash;
+            if (hash === "#lightbox") {
+              window.history.go(-3);
+            } else if (hash === "#galeria") {
+              window.history.go(-2);
+            } else if (hash === "#estadisticas") {
               window.history.back();
             }
             setStatsOpen(false);

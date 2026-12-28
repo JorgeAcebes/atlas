@@ -251,10 +251,12 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     expect(baseCss).not.toContain(".atlas-entry-intro");
   });
 
-  it("Stats no entra a Experiencias por swipe/scroll, respeta 47 cimas en altitudes y excluye hiddenItems", () => {
+  it("Stats conserva Experiencias al deslizar entre 47 Picos y 196 Países (solo la diana activa/desactiva), respeta 47 cimas en altitudes y excluye hiddenItems", () => {
     const modal = readFile("components/stats-modal.tsx");
     expect(modal).not.toContain('switchStatsMode("experiences")\n');
-    expect(modal).toMatch(/advanceMode\s*=\s*\(delta:\s*number\)\s*=>\s*\{[\s\S]*?if\s*\(delta\s*>\s*0\)\s*\{\s*if\s*\(activeMode === "peaks" && canShowCountries\) switchStatsMode\("countries"\);/);
+    expect(modal).toMatch(/advanceMode\s*=\s*\(delta:\s*number\)\s*=>\s*\{[\s\S]*?if\s*\(delta\s*>\s*0\)\s*\{\s*if\s*\(activeMode === "peaks" && canShowCountries\) switchToCountriesSection\(\);/);
+    expect(modal).toContain("preferExperiencesRef");
+    expect(modal).toContain("onExperiencesToggle");
     expect(modal).toContain("canShowExperiences");
     expect(modal).toContain("fetchedFallbackForUserRef");
     expect(modal).toContain("hiddenItems");

@@ -1598,30 +1598,35 @@ export function SummitTracker({
           customCategories={customCategories}
           hiddenItems={hiddenItems}
           initialMode={isExp ? "experiences" : currentMode}
+          experiencesActive={experiencesMode}
           onModeChange={(newMode) => {
             if (newMode === "peaks" && canShowPeaks) {
               setCurrentMode("peaks");
-              setExperiencesMode(false);
-              onToggleExperiences?.(false);
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "peaks");
+                localStorage.setItem("last_map_path", "/picos");
+              }
               onSwitchMode?.("peaks");
-            } else if (newMode === "countries" && canShowCountries) {
+            } else if ((newMode === "countries" || newMode === "experiences") && canShowCountries) {
               setCurrentMode("countries");
-              setExperiencesMode(false);
-              onToggleExperiences?.(false);
-              onSwitchMode?.("countries");
-            } else if (newMode === "experiences" && canShowCountries) {
-              setCurrentMode("countries");
-              setExperiencesMode(true);
-              onToggleExperiences?.(true);
+              if (typeof window !== "undefined") {
+                localStorage.setItem("last_active_mode", "countries");
+                localStorage.setItem("last_map_path", "/");
+              }
               onSwitchMode?.("countries");
             }
           }}
+          onExperiencesToggle={(active) => {
+            setExperiencesMode(active);
+            onToggleExperiences?.(active);
+          }}
           onClose={() => {
-            if (
-              window.location.hash === "#estadisticas" ||
-              window.location.hash === "#galeria" ||
-              window.location.hash === "#lightbox"
-            ) {
+            const hash = window.location.hash;
+            if (hash === "#lightbox") {
+              window.history.go(-3);
+            } else if (hash === "#galeria") {
+              window.history.go(-2);
+            } else if (hash === "#estadisticas") {
               window.history.back();
             }
             setStatsOpen(false);

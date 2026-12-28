@@ -489,7 +489,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         localStorage.setItem("myExperiencesMode", active.toString());
         if (activeTabRef.current === "social") {
           const url = new URL(window.location.href);
-          if (active && sharedMode === "countries") {
+          if (active && sharedModeRef.current === "countries") {
             url.searchParams.set("view", "experiences");
           } else {
             url.searchParams.delete("view");
@@ -498,7 +498,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [sharedMode]
+    []
   );
 
   const handleNavigate = useCallback(
@@ -670,7 +670,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         } else {
           const url = new URL(window.location.href);
           url.searchParams.set("challenge", newMode);
-          if (newMode === "countries" && sharedExperiencesMode && currentTab === "social") {
+          if (newMode === "countries" && sharedExperiencesRef.current && currentTab === "social") {
             url.searchParams.set("view", "experiences");
           } else if (newMode === "peaks") {
             url.searchParams.delete("view");
@@ -685,7 +685,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [sharedExperiencesMode, resetScrollToTop]
+    [resetScrollToTop]
   );
 
   return (
