@@ -395,10 +395,15 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       lastHashRef.current = window.location.hash;
       resetScrollLock();
       const tab = getTabFromPath(currentPath);
+      let closingCollectiveMapOnSameTab = false;
       if (tab) {
         const closingStatsOnSameTab =
           isStatsHash(prevHash) &&
           !isStatsHash(window.location.hash) &&
+          tab === activeTabRef.current;
+        closingCollectiveMapOnSameTab =
+          prevHash === "#mapa-colectivo" &&
+          window.location.hash !== "#mapa-colectivo" &&
           tab === activeTabRef.current;
         setActiveTab(tab);
         activeTabRef.current = tab;
@@ -455,8 +460,10 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       }
 
       const savedY = historyScrollPositions.current.get(currentKey) ?? 0;
+      const shouldRestoreScroll =
+        !closingCollectiveMapOnSameTab && (!window.location.hash || window.location.hash === "#");
       requestAnimationFrame(() => {
-        if (!window.location.hash || window.location.hash === "#") {
+        if (shouldRestoreScroll) {
           const root = document.documentElement;
           const prevBehavior = root ? root.style.scrollBehavior : "";
           if (root) root.style.scrollBehavior = "auto";

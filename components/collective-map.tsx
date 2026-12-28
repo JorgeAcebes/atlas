@@ -504,6 +504,20 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
     fetchExperiences();
   }, [scope, showExperiences, session?.user?.id, isPeaks]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (authOpen) return;
+      if (selectedSummit) {
+        setSelectedSummit(null);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [authOpen, selectedSummit, onClose]);
+
   const getVisitorCount = useCallback(
     (summitId: string) => {
       const data = collectiveData.get(summitId);

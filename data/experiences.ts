@@ -156,7 +156,7 @@ export const predefinedCategories: ExperienceCategory[] = [
           { id: "coliseo", name: "Coliseo" }
         ]
       },
-      { id: "exp-head-of-state", name: "Saludar a un jefe de Estado" }
+      { id: "exp-head-of-state", name: "Darle la mano a un primer ministro" }
     ]
   }
 ];
