@@ -476,6 +476,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
 
   const handleToggleExperiences = useCallback(
     (active: boolean) => {
+      sharedExperiencesRef.current = active;
       setSharedExperiencesMode(active);
       if (typeof window !== "undefined") {
         localStorage.setItem("myExperiencesMode", active.toString());
@@ -647,6 +648,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
 
   const handleSwitchMode = useCallback(
     (newMode: ChallengeMode) => {
+      sharedModeRef.current = newMode;
       setSharedMode(newMode);
       if (typeof window !== "undefined") {
         localStorage.setItem("last_active_mode", newMode);

@@ -104,7 +104,7 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     const bounds = readFile("lib/leaflet-bounds.ts");
     expect(world).toContain('className="map map-world"');
     expect(world).toContain("computeCoverMinZoom");
-    expect(bounds).toContain("const WORLD_SOUTH_LAT = -66;");
+    expect(bounds).toContain("const WORLD_SOUTH_LAT = -72;");
     expect(bounds).toContain("-85.05112878");
     expect(world).toContain("WORLD_MAX_BOUNDS");
     expect(world).toContain("bounds={WORLD_TILE_BOUNDS}");

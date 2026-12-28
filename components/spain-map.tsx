@@ -543,6 +543,7 @@ export const SpainMap = memo(function SpainMap({
       className="map map-spain"
       center={[40.4168, -3.7038]}
       zoom={5}
+      zoomControl={false}
       renderer={canvasRenderer}
       preferCanvas={true}
       scrollWheelZoom={true}

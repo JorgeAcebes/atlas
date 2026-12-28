@@ -918,6 +918,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             className={isPeaks ? "map" : "map map-world"}
             center={isPeaks ? [40.4168, -3.7038] : [20, 0]}
             zoom={isPeaks ? 5 : 2}
+            zoomControl={false}
             renderer={canvasRenderer}
             preferCanvas={true}
             scrollWheelZoom={true}

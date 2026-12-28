@@ -44,7 +44,8 @@ import {
 import { MapSearchControl, type SearchItem } from "./map-search";
 import { LocationSearch } from "./location-search";
 import { SweepOverlay } from "./sweep-overlay";
-import { Search, X } from "lucide-react";
+import { Maximize2, Minimize2, Search, X } from "lucide-react";
+import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
 
 if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
@@ -542,6 +543,192 @@ function ExperienceMarkersLayer({
   );
 }
 
+function WorldFullscreenControl({ hidden }: { hidden?: boolean }) {
+  const map = useMap();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const controlRef = useRef<HTMLDivElement>(null);
+  const lockedScrollRef = useRef(false);
+
+  const syncMapSize = useCallback(() => {
+    requestAnimationFrame(() => {
+      try {
+        map.invalidateSize({ animate: false, pan: false });
+        const { x: W, y: H } = map.getSize();
+        if (W > 0 && H > 0) {
+          const minZ = computeCoverMinZoom(W, H);
+          map.setMinZoom(minZ);
+          if (map.getZoom() < minZ - 1e-4) {
+            map.setView(map.getCenter(), minZ, { animate: false });
+          }
+          map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+        }
+      } catch {
+        /* ignore */
+      }
+    });
+  }, [map]);
+
+  const applyFullscreenClass = useCallback(
+    (active: boolean) => {
+      const container = map.getContainer();
+      if (!container) return;
+      container.classList.toggle("map-world--fullscreen", active);
+    },
+    [map]
+  );
+
+  const exitFullscreen = useCallback(() => {
+    setIsFullscreen(false);
+    applyFullscreenClass(false);
+    if (lockedScrollRef.current) {
+      unlockScroll();
+      lockedScrollRef.current = false;
+    }
+    try {
+      const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+      orientation?.unlock?.();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+    syncMapSize();
+  }, [applyFullscreenClass, syncMapSize]);
+
+  const enterFullscreen = useCallback(() => {
+    const container = map.getContainer();
+    setIsFullscreen(true);
+    applyFullscreenClass(true);
+    if (!lockedScrollRef.current) {
+      lockScroll();
+      lockedScrollRef.current = true;
+    }
+    if (container && typeof container.requestFullscreen === "function") {
+      void container
+        .requestFullscreen()
+        .then(() => {
+          try {
+            const orientation = screen.orientation as unknown as {
+              lock?: (mode: string) => Promise<void>;
+            } | undefined;
+            if (orientation && typeof orientation.lock === "function") {
+              void orientation.lock("landscape").catch(() => {});
+            }
+          } catch {
+            /* ignore */
+          }
+        })
+        .catch(() => {
+          /* Fallback CSS fullscreen remains active */
+        });
+    } else {
+      try {
+        const orientation = screen.orientation as unknown as {
+          lock?: (mode: string) => Promise<void>;
+        } | undefined;
+        if (orientation && typeof orientation.lock === "function") {
+          void orientation.lock("landscape").catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    syncMapSize();
+  }, [map, applyFullscreenClass, syncMapSize]);
+
+  const toggleFullscreen = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isFullscreen) {
+        exitFullscreen();
+      } else {
+        enterFullscreen();
+      }
+    },
+    [isFullscreen, enterFullscreen, exitFullscreen]
+  );
+
+  useEffect(() => {
+    const el = controlRef.current;
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+    }
+  }, [hidden]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && isFullscreen) {
+        setIsFullscreen(false);
+        applyFullscreenClass(false);
+        if (lockedScrollRef.current) {
+          unlockScroll();
+          lockedScrollRef.current = false;
+        }
+        try {
+          const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+          orientation?.unlock?.();
+        } catch {
+          /* ignore */
+        }
+        syncMapSize();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isFullscreen) {
+        exitFullscreen();
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen, applyFullscreenClass, exitFullscreen, syncMapSize]);
+
+  useEffect(() => {
+    return () => {
+      applyFullscreenClass(false);
+      if (lockedScrollRef.current) {
+        unlockScroll();
+        lockedScrollRef.current = false;
+      }
+      try {
+        const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+        orientation?.unlock?.();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [applyFullscreenClass]);
+
+  if (hidden && !isFullscreen) return null;
+
+  return (
+    <div ref={controlRef} className="map-fullscreen-control">
+      <button
+        type="button"
+        className="map-fullscreen-btn"
+        onClick={toggleFullscreen}
+        title={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-label={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-pressed={isFullscreen}
+      >
+        {isFullscreen ? <Minimize2 size={17} strokeWidth={2.2} /> : <Maximize2 size={17} strokeWidth={2.2} />}
+      </button>
+    </div>
+  );
+}
+
 const countriesWithCoords = countries.filter((c) => c.coordinates);
 
 export const WorldMap = memo(function WorldMap({
@@ -940,6 +1127,7 @@ export const WorldMap = memo(function WorldMap({
       className="map map-world"
       center={[20, 0]}
       zoom={2}
+      zoomControl={false}
       renderer={canvasRenderer}
       preferCanvas={true}
       scrollWheelZoom={true}
@@ -971,6 +1159,7 @@ export const WorldMap = memo(function WorldMap({
       <HoverHighlightBridge highlightLayerRef={hoverHighlightRef} />
       <ExperienceMapClickListener onMapClick={onMapClick} selectingLocation={selectingLocation} />
       <SweepOverlay searchedId={searchedId} layerRefs={layerRefs} />
+      <WorldFullscreenControl hidden={Boolean(selectingLocation)} />
 
       {experiencesMode && onAddExperience && !selectingLocation && (
         <div

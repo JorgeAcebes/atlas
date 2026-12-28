@@ -11,7 +11,7 @@ const SpainMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="map map-loading">Cargando el mapa de los 52 territorios…</div>
+      <div className="map map-spain map-loading">Cargando el mapa de los 52 territorios…</div>
     ),
   }
 );
@@ -20,7 +20,7 @@ const WorldMap = dynamic(
   () => import("@/components/world-map").then((m) => m.WorldMap),
   {
     ssr: false,
-    loading: () => <div className="map map-loading">Cargando el mapa del mundo…</div>,
+    loading: () => <div className="map map-world map-loading">Cargando el mapa del mundo…</div>,
   }
 );
 

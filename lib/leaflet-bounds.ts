@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 
-export const WORLD_SOUTH_LAT = -66;
+export const WORLD_SOUTH_LAT = -72;
 export const WORLD_NORTH_LAT = 83;
 export const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
   [WORLD_SOUTH_LAT, -180],
@@ -93,7 +93,7 @@ export function FitWorld({
         if (aspectRatio > 1) {
           map.fitBounds(
             [
-              [-60, -180],
+              [-68, -180],
               [78, 180],
             ],
             { padding: [24, 24], animate: false }
@@ -101,7 +101,7 @@ export function FitWorld({
         } else {
           map.fitBounds(
             [
-              [-60, -180],
+              [-70, -180],
               [80, 180],
             ],
             { padding: [0, 0], animate: false }
@@ -110,13 +110,13 @@ export function FitWorld({
 
         const rawFittedZoom =
           aspectRatio > 1
-            ? computeRawFitZoom(width, height, -60, 78, 24, 24)
-            : computeRawFitZoom(width, height, -60, 80, 0, 0);
+            ? computeRawFitZoom(width, height, -68, 78, 24, 24)
+            : computeRawFitZoom(width, height, -70, 80, 0, 0);
         const targetZoom =
           aspectRatio > 1
             ? Math.max(coverMinZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
             : coverMinZoom;
-        const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 24 : 26) : 18;
+        const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 22 : 24) : 12;
         map.setView([targetLat, 0], Math.max(coverMinZoom, targetZoom), { animate: false });
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } else if (attempts < 20) {
