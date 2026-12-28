@@ -412,8 +412,8 @@ describe("Mobile-only Stats Button & Modal (Mis Estadísticas)", () => {
     expect(statsModalFile).not.toContain("Experiencias Registradas");
     expect(statsModalFile).not.toContain("Por Vivir");
 
-    // Direct entry from experiences mode
-    expect(trackerFile).toContain('initialMode={experiencesMode ? "experiences" : currentMode}');
+    // Direct entry from experiences mode (only when not in peaks mode)
+    expect(trackerFile).toContain('initialMode={isExp ? "experiences" : currentMode}');
     expect(socialFile).toContain('initialMode={isExp ? "experiences" : currentMode}');
   });
 });

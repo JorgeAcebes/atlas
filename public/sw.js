@@ -89,6 +89,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never cache /_next/static/ chunks on localhost (next dev reuses filenames without content hashes)
+  if (
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1") &&
+    url.pathname.startsWith("/_next/static/")
+  ) {
+    return;
+  }
+
   // Never intercept Next.js RSC flight requests, prefetches, or dynamic profile/auth routes
   if (
     url.origin === self.location.origin &&

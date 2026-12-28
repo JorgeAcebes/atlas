@@ -1597,7 +1597,7 @@ export function SummitTracker({
           customExperiences={customExperiences}
           customCategories={customCategories}
           hiddenItems={hiddenItems}
-          initialMode={experiencesMode ? "experiences" : currentMode}
+          initialMode={isExp ? "experiences" : currentMode}
           onModeChange={(newMode) => {
             if (newMode === "peaks" && canShowPeaks) {
               setCurrentMode("peaks");

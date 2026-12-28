@@ -65,7 +65,9 @@ export function RankingTab({
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
-  const [showCollectiveMap, setShowCollectiveMap] = useState(false);
+  const [showCollectiveMap, setShowCollectiveMap] = useState(() =>
+    isActive && typeof window !== "undefined" ? window.location.hash === "#mapa-colectivo" : false
+  );
   const [authOpen, setAuthOpen] = useState<"login" | "register" | false>(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(() =>
@@ -81,11 +83,15 @@ export function RankingTab({
     setMounted(true);
     if (!isActive) {
       setStatsOpen(false);
+      setShowCollectiveMap(false);
       return () => {
         if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       };
     }
-    const handleHash = () => setStatsOpen(window.location.hash === "#estadisticas");
+    const handleHash = () => {
+      setStatsOpen(window.location.hash === "#estadisticas");
+      setShowCollectiveMap(window.location.hash === "#mapa-colectivo");
+    };
     handleHash();
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("popstate", handleHash);
@@ -384,7 +390,12 @@ export function RankingTab({
                 <button
                   type="button"
                   className="collective-map-ethereal-btn"
-                  onClick={() => setShowCollectiveMap(true)}
+                  onClick={() => {
+                    if (typeof window !== "undefined" && window.location.hash !== "#mapa-colectivo") {
+                      window.history.pushState({ collectiveMap: true }, "", "#mapa-colectivo");
+                    }
+                    setShowCollectiveMap(true);
+                  }}
                   title={
                     mode === "peaks"
                       ? "Abrir mapa colectivo de picos"
@@ -421,7 +432,12 @@ export function RankingTab({
           mode={mode}
           scope={scope}
           onScopeChange={setScope}
-          onClose={() => setShowCollectiveMap(false)}
+          onClose={() => {
+            if (typeof window !== "undefined" && window.location.hash === "#mapa-colectivo") {
+              window.history.back();
+            }
+            setShowCollectiveMap(false);
+          }}
         />
       )}
       {authOpen && (
