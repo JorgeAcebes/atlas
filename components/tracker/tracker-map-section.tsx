@@ -275,6 +275,7 @@ export function TrackerMapSection({
             panelOpen={!!activeSelected}
             hasCompareButton={Boolean(isReadOnly && session)}
             isActive={isActive}
+            isReadOnly={isReadOnly}
           />
         )}
       </div>
