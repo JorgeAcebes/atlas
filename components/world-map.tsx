@@ -21,10 +21,12 @@ import {
 import { fetchWorldGeo, getCachedWorldGeo, getLargestPolygonBounds } from "@/lib/geo-loader";
 import {
   FitWorld,
+  WORLD_EAST_LNG,
   WORLD_MAX_BOUNDS,
   WORLD_NORTH_LAT,
   WORLD_SOUTH_LAT,
   WORLD_TILE_BOUNDS,
+  WORLD_WEST_LNG,
   computeCoverMinZoom,
 } from "@/lib/leaflet-bounds";
 import {
@@ -97,7 +99,8 @@ function WorldVerticalBoundsGuard() {
       const z = map.getZoom();
       const southY = map.project([WORLD_SOUTH_LAT, 0], z).y;
       const northY = map.project([WORLD_NORTH_LAT, 0], z).y;
-      const worldWidth = map.project([0, 180], z).x - map.project([0, -180], z).x;
+      const worldWidth =
+        map.project([0, WORLD_EAST_LNG], z).x - map.project([0, WORLD_WEST_LNG], z).x;
 
       const southContainerY = map.latLngToContainerPoint([WORLD_SOUTH_LAT, 0]).y;
       const northContainerY = map.latLngToContainerPoint([WORLD_NORTH_LAT, 0]).y;
@@ -106,8 +109,8 @@ function WorldVerticalBoundsGuard() {
       limit.min.y = Math.max(limit.min.y, strictMinY);
       limit.max.y = Math.min(limit.max.y, strictMaxY);
 
-      const westContainerX = map.latLngToContainerPoint([0, -180]).x;
-      const eastContainerX = map.latLngToContainerPoint([0, 180]).x;
+      const westContainerX = map.latLngToContainerPoint([0, WORLD_WEST_LNG]).x;
+      const eastContainerX = map.latLngToContainerPoint([0, WORLD_EAST_LNG]).x;
       const strictMinX = Math.min(0, W - eastContainerX);
       const strictMaxX = Math.max(0, -westContainerX);
       limit.min.x = Math.max(limit.min.x, strictMinX);

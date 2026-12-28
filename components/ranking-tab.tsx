@@ -393,6 +393,7 @@ export function RankingTab({
                   onClick={() => {
                     if (typeof window !== "undefined" && window.location.hash !== "#mapa-colectivo") {
                       window.history.pushState({ collectiveMap: true }, "", "#mapa-colectivo");
+                      window.dispatchEvent(new Event("hashchange"));
                     }
                     setShowCollectiveMap(true);
                   }}
@@ -434,7 +435,16 @@ export function RankingTab({
           onScopeChange={setScope}
           onClose={() => {
             if (typeof window !== "undefined" && window.location.hash === "#mapa-colectivo") {
-              window.history.back();
+              if (window.history.state?.collectiveMap) {
+                window.history.back();
+              } else {
+                window.history.replaceState(
+                  null,
+                  "",
+                  `${window.location.pathname}${window.location.search}`
+                );
+                window.dispatchEvent(new Event("hashchange"));
+              }
             }
             setShowCollectiveMap(false);
           }}

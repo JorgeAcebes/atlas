@@ -78,8 +78,8 @@ describe("Map Hover Intent Debounce & Responsive Fast Zoom Optimizations", () =>
     });
 
     it("fits all inhabited continents comfortably on desktop web so the whole map is well visible", () => {
-      expect(content).toContain("[-68, -180]");
-      expect(content).toContain("[78, 180]");
+      expect(content).toContain("[-68, WORLD_WEST_LNG]");
+      expect(content).toContain("[78, WORLD_EAST_LNG]");
       expect(content).toContain("{ padding: [24, 24], animate: false }");
     });
   });

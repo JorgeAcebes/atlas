@@ -5,9 +5,14 @@ import { useMap } from "react-leaflet";
 
 export const WORLD_SOUTH_LAT = -72;
 export const WORLD_NORTH_LAT = 83;
+// Shift the map seam to the Bering Strait (-168.5..191.5, 360° total) so Russia's
+// Chukotka peninsula is drawn intact on the right edge without wrapping onto the left
+export const WORLD_WEST_LNG = -168.5;
+export const WORLD_EAST_LNG = 191.5;
+export const WORLD_CENTER_LNG = (WORLD_WEST_LNG + WORLD_EAST_LNG) / 2;
 export const WORLD_MAX_BOUNDS: [[number, number], [number, number]] = [
-  [WORLD_SOUTH_LAT, -180],
-  [WORLD_NORTH_LAT, 180],
+  [WORLD_SOUTH_LAT, WORLD_WEST_LNG],
+  [WORLD_NORTH_LAT, WORLD_EAST_LNG],
 ];
 export const WORLD_TILE_BOUNDS: [[number, number], [number, number]] = [
   [-85.05112878, -180],
@@ -19,13 +24,14 @@ function mercatorY(latDeg: number): number {
   return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2;
 }
 
+export const WORLD_MERCATOR_DX = Math.abs(WORLD_EAST_LNG - WORLD_WEST_LNG) / 360;
 export const WORLD_MERCATOR_DY = Math.abs(
   mercatorY(WORLD_SOUTH_LAT) - mercatorY(WORLD_NORTH_LAT)
 );
 
 export function computeCoverMinZoom(width: number, height: number): number {
   return Math.max(
-    Math.log2(width / 256),
+    Math.log2(width / (256 * WORLD_MERCATOR_DX)),
     Math.log2(height / (256 * WORLD_MERCATOR_DY))
   );
 }
@@ -41,7 +47,7 @@ export function computeRawFitZoom(
   const innerW = Math.max(1, width - padX * 2);
   const innerH = Math.max(1, height - padY * 2);
   const dy = Math.max(1e-6, Math.abs(mercatorY(southLat) - mercatorY(northLat)));
-  return Math.min(Math.log2(innerW / 256), Math.log2(innerH / (256 * dy)));
+  return Math.min(Math.log2(innerW / (256 * WORLD_MERCATOR_DX)), Math.log2(innerH / (256 * dy)));
 }
 
 export function FitWorld({
@@ -93,16 +99,16 @@ export function FitWorld({
         if (aspectRatio > 1) {
           map.fitBounds(
             [
-              [-68, -180],
-              [78, 180],
+              [-68, WORLD_WEST_LNG],
+              [78, WORLD_EAST_LNG],
             ],
             { padding: [24, 24], animate: false }
           );
         } else {
           map.fitBounds(
             [
-              [-70, -180],
-              [80, 180],
+              [-70, WORLD_WEST_LNG],
+              [80, WORLD_EAST_LNG],
             ],
             { padding: [0, 0], animate: false }
           );
@@ -117,7 +123,7 @@ export function FitWorld({
             ? Math.max(coverMinZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
             : coverMinZoom;
         const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 22 : 24) : 12;
-        map.setView([targetLat, 0], Math.max(coverMinZoom, targetZoom), { animate: false });
+        map.setView([targetLat, WORLD_CENTER_LNG], Math.max(coverMinZoom, targetZoom), { animate: false });
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } else if (attempts < 20) {
         attempts++;
