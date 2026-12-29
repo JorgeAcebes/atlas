@@ -12,6 +12,7 @@ import {
   type ResolvedCollectiveExperienceMarker,
 } from "@/lib/collective-experiences";
 import { isMobileOrTablet } from "@/lib/device-utils";
+import { useScrollLock } from "@/lib/scroll-lock";
 import {
   createAdaptiveCanvasRenderer,
   getAdaptiveInertiaOptions,
@@ -676,7 +677,7 @@ function CollectiveMarkers({
 }
 
 export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode = "countries" }: Props) {
-  const canvasRenderer = useMemo(() => createAdaptiveCanvasRenderer("collective"), []);
+  useScrollLock(true);
   const keepBuffer = useMemo(() => getAdaptiveKeepBuffer(), []);
   const inertiaOptions = useMemo(() => getAdaptiveInertiaOptions(), []);
   const tileEventHandlers = useMemo(() => createTileRetryHandlers(), []);
@@ -703,6 +704,11 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   const [spainGeo, setSpainGeo] = useState<FeatureCollection | null>(() => getCachedSpainGeo());
   const [collectiveData, setCollectiveData] = useState<Map<string, CollectiveSummitData>>(new Map());
   const [loading, setLoading] = useState(true);
+  // Recreate Canvas renderer whenever <MapContainer> unmounts/remounts (loading flips, mode or scope changes)
+  const canvasRenderer = useMemo(
+    () => createAdaptiveCanvasRenderer("collective"),
+    [isPeaks, scope, loading]
+  );
 
   const [selectedSummit, setSelectedSummit] = useState<SelectedCollectiveSummit | null>(null);
   const [expandedVisitors, setExpandedVisitors] = useState(false);
@@ -741,9 +747,10 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   }, [isPeaks, spainGeo, worldGeo]);
 
   useEffect(() => {
+    let cancelled = false;
     async function fetchSummits() {
       if (!supabase) {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
         return;
       }
       setLoading(true);
@@ -756,6 +763,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         p_following_only: scope === "following",
       });
 
+      if (cancelled) return;
       if (error) {
         console.error("Error fetching collective summits:", error);
         setLoading(false);
@@ -771,12 +779,16 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       setLoading(false);
     }
     fetchSummits();
+    return () => {
+      cancelled = true;
+    };
   }, [scope, isPeaks]);
 
   useEffect(() => {
+    let cancelled = false;
     async function fetchExperiences() {
       if (isPeaks || !showExperiences || !supabase) {
-        setExperienceMarkers([]);
+        if (!cancelled) setExperienceMarkers([]);
         return;
       }
 
@@ -788,6 +800,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             .select("following_id")
             .eq("follower_id", session.user.id)
             .eq("status", "accepted");
+          if (cancelled) return;
           if (following && following.length > 0) {
             allowedUserIds = following.map((f) => f.following_id);
             allowedUserIds.push(session.user.id);
@@ -800,7 +813,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       }
 
       if (allowedUserIds !== null && allowedUserIds.length === 0) {
-        setExperienceMarkers([]);
+        if (!cancelled) setExperienceMarkers([]);
         return;
       }
 
@@ -816,6 +829,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       }
 
       const { data, error } = await query;
+      if (cancelled) return;
       if (error) {
         console.error("Error fetching experiences:", error);
         return;
@@ -852,6 +866,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             .in("user_id", userIds),
         ]);
 
+        if (cancelled) return;
         if (profilesRes.error) {
           console.error("Error fetching profiles:", profilesRes.error);
           return;
@@ -879,6 +894,9 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
       }
     }
     fetchExperiences();
+    return () => {
+      cancelled = true;
+    };
   }, [scope, showExperiences, session?.user?.id, isPeaks]);
 
   useEffect(() => {
@@ -1120,8 +1138,11 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
     [isPeaks, getVisitorCount, attachInteractiveHandlers]
   );
 
+  const boundsCacheRef = useRef(new Map<string, L.LatLngBounds | undefined>());
+
   const { worldFeatureMap, pointOnlyCountries } = useMemo(() => {
-    const map = new Map<string, { feature: any; areaScore: number }>();
+    boundsCacheRef.current.clear();
+    const map = new Map<string, { feature: any; areaScore: number; bounds: L.LatLngBounds | undefined }>();
     if (worldGeo) {
       for (const f of worldGeo.features) {
         const country = resolveCountryFromFeature(f as any);
@@ -1132,7 +1153,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
           : 0;
         const prev = map.get(country.id);
         if (!prev || areaScore > prev.areaScore) {
-          map.set(country.id, { feature: f, areaScore });
+          map.set(country.id, { feature: f, areaScore, bounds: b });
         }
       }
     }
@@ -1142,45 +1163,47 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
     return { worldFeatureMap: map, pointOnlyCountries: missing };
   }, [worldGeo]);
 
+  useEffect(() => {
+    boundsCacheRef.current.clear();
+  }, [spainGeo]);
+
   const searchItems = useMemo<SearchItem[]>(() => {
     if (isPeaks) {
-      return peakEntries.map((peak) => {
-        let bounds: any;
-        if (spainGeo) {
-          const relatedCodes = peakEntries.filter((p) => p.id === peak.id).map((p) => p.code);
-          const relatedFeatures = spainGeo.features.filter((f) =>
-            relatedCodes.includes(String(f.properties?.Codigo ?? ""))
-          );
-          if (relatedFeatures.length > 0) {
-            bounds = L.geoJSON(relatedFeatures as any).getBounds();
+      return peakEntries.map((peak) => ({
+        id: peak.code,
+        name: peak.name,
+        nameLocal: peak.province,
+        type: "peak",
+        coordinates: peak.coordinates,
+        getBounds: () => {
+          const cacheKey = `peak:${peak.id}`;
+          if (boundsCacheRef.current.has(cacheKey)) {
+            return boundsCacheRef.current.get(cacheKey);
           }
-        }
-        const count = getVisitorCount(peak.id);
-        return {
-          id: peak.code,
-          name: peak.name,
-          nameLocal: peak.province,
-          status: count >= 3 ? "done" : count > 0 ? "wishlist" : "none",
-          type: "peak",
-          coordinates: peak.coordinates,
-          bounds,
-        };
-      });
+          let computed: L.LatLngBounds | undefined;
+          if (spainGeo) {
+            const relatedCodes = peakEntries.filter((p) => p.id === peak.id).map((p) => p.code);
+            const relatedFeatures = spainGeo.features.filter((f) =>
+              relatedCodes.includes(String(f.properties?.Codigo ?? ""))
+            );
+            if (relatedFeatures.length > 0) {
+              computed = L.geoJSON(relatedFeatures as any).getBounds();
+            }
+          }
+          boundsCacheRef.current.set(cacheKey, computed);
+          return computed;
+        },
+      }));
     }
 
-    return countries.map((c) => {
-      const count = getVisitorCount(c.id);
-      const feature = worldFeatureMap.get(c.id)?.feature;
-      return {
-        id: c.id,
-        name: c.name,
-        status: count >= 3 ? "done" : count > 0 ? "wishlist" : "none",
-        type: "country",
-        coordinates: c.coordinates,
-        bounds: feature ? getLargestPolygonBounds(feature) : undefined,
-      };
-    });
-  }, [isPeaks, getVisitorCount, spainGeo, worldFeatureMap]);
+    return countries.map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: "country",
+      coordinates: c.coordinates,
+      bounds: worldFeatureMap.get(c.id)?.bounds,
+    }));
+  }, [isPeaks, spainGeo, worldFeatureMap]);
 
   const handleSearchSelect = useCallback(
     (item: SearchItem) => {

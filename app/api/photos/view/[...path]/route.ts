@@ -1,43 +1,203 @@
 import { NextResponse } from "next/server";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { createClient } from "@supabase/supabase-js";
-import { getR2Client, getSanitizedR2Credentials, isR2Configured } from "@/lib/r2-storage";
-import { hasUnsafePathTraversal, resolveSafeImageContentType } from "@/lib/photo-security";
+import {
+  isR2Configured,
+  getSanitizedR2Credentials,
+  getR2Client,
+} from "@/lib/r2-storage";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  hasUnsafePathTraversal,
+  resolveSafeImageContentType,
+} from "@/lib/photo-security";
+import {
+  MEDIA_AUTH_COOKIE_NAME,
+  extractCookieValue,
+  verifyMediaAuthCookie,
+} from "@/lib/media-auth";
+import { getClientIp, photoResizeRateLimiter } from "@/lib/rate-limit";
 
 const ALLOWED_THUMB_WIDTHS = new Set([160, 400, 800]);
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function parseRequestedWidth(requestUrl: string): number | null {
+const OWNER_PRIVACY_CACHE_TTL_MS = 30_000;
+const ownerPrivacyCache = new Map<
+  string,
+  { isPublic: boolean; sharePhotos: boolean; fetchedAt: number }
+>();
+
+function parseRequestedWidth(urlStr: string): {
+  width: number | null;
+  hasExtraParams: boolean;
+} {
   try {
-    const rawW = new URL(requestUrl).searchParams.get("w");
-    if (!rawW) return null;
-    const parsed = Number(rawW);
-    if (Number.isInteger(parsed) && ALLOWED_THUMB_WIDTHS.has(parsed)) {
-      return parsed;
+    const { searchParams } = new URL(urlStr);
+    let hasExtraParams = false;
+    for (const k of searchParams.keys()) {
+      if (k !== "w") {
+        hasExtraParams = true;
+        break;
+      }
     }
+    const raw = searchParams.get("w");
+    if (!raw || !/^\d+$/.test(raw)) return { width: null, hasExtraParams };
+    const n = Number(raw);
+    return { width: ALLOWED_THUMB_WIDTHS.has(n) ? n : null, hasExtraParams };
   } catch {
-    /* ignore malformed URL in synthetic unit requests */
+    return { width: null, hasExtraParams: false };
   }
-  return null;
 }
 
-function buildEffectiveEtag(rawEtag: string | undefined, width: number | null): string | null {
-  if (!rawEtag) return null;
-  if (!width) return rawEtag;
-  const clean = rawEtag.replace(/^W\//i, "").replace(/^"|"$/g, "");
-  if (!clean) return null;
-  return `"${clean}-w${width}"`;
+function isAvatarKey(storageKey: string): boolean {
+  const parts = storageKey.split("/");
+  if (parts.length < 2) return false;
+  const second = parts[1].toLowerCase();
+  return second === "avatar" || second.startsWith("avatar.") || second.startsWith("avatar-");
 }
 
-function normalizeEtagToken(token: string): string {
-  return token.trim().replace(/^W\//i, "");
+function normalizeEtagToken(tag: string): string {
+  return tag.trim().replace(/^W\//i, "");
 }
 
-function matchesIfNoneMatch(header: string | null, etag: string | null): boolean {
-  if (!header || !etag) return false;
-  const trimmed = header.trim();
+function buildEffectiveEtag(
+  upstreamEtag: string | undefined,
+  width: number | null
+): string | null {
+  if (!upstreamEtag) return null;
+  const base = upstreamEtag.trim().replace(/^"|"$/g, "");
+  if (!base) return null;
+  return width ? `"${base}-w${width}"` : `"${base}"`;
+}
+
+function matchesIfNoneMatch(
+  ifNoneMatch: string | null,
+  effectiveEtag: string | null
+): boolean {
+  if (!ifNoneMatch || !effectiveEtag) return false;
+  const trimmed = ifNoneMatch.trim();
   if (trimmed === "*") return true;
-  const targetNorm = normalizeEtagToken(etag);
+  const targetNorm = normalizeEtagToken(effectiveEtag);
   return trimmed.split(",").some((part) => normalizeEtagToken(part) === targetNorm);
+}
+
+async function authorizePhotoAccess(
+  request: Request,
+  storageKey: string
+): Promise<
+  | { allowed: true; cacheMode: "avatar" | "public" | "private" }
+  | { allowed: false; status: 403 }
+> {
+  if (isAvatarKey(storageKey)) {
+    return { allowed: true, cacheMode: "avatar" };
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    return { allowed: true, cacheMode: "public" };
+  }
+
+  const ownerId = storageKey.split("/")[0] || "";
+  if (!UUID_REGEX.test(ownerId)) {
+    return { allowed: true, cacheMode: "public" };
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const now = Date.now();
+  let privacy = ownerPrivacyCache.get(ownerId);
+  if (!privacy || now - privacy.fetchedAt > OWNER_PRIVACY_CACHE_TTL_MS) {
+    const { data: ownerProfile, error } = await supabaseAdmin
+      .from("profiles")
+      .select("is_public, share_photos")
+      .eq("id", ownerId)
+      .maybeSingle();
+
+    if (error || !ownerProfile) {
+      return { allowed: true, cacheMode: "private" };
+    }
+
+    privacy = {
+      isPublic: Boolean(ownerProfile.is_public),
+      sharePhotos: ownerProfile.share_photos !== false,
+      fetchedAt: now,
+    };
+    if (ownerPrivacyCache.size > 1000) ownerPrivacyCache.clear();
+    ownerPrivacyCache.set(ownerId, privacy);
+  }
+
+  if (privacy.isPublic && privacy.sharePhotos) {
+    return { allowed: true, cacheMode: "public" };
+  }
+
+  // Private profile or share_photos disabled -> require authenticated owner or accepted follower
+  let viewerId: string | null = null;
+  const mediaCookie = extractCookieValue(
+    request.headers.get("cookie"),
+    MEDIA_AUTH_COOKIE_NAME
+  );
+  const verifiedCookie = verifyMediaAuthCookie(mediaCookie);
+  if (verifiedCookie) {
+    viewerId = verifiedCookie.userId;
+  } else {
+    const authHeader = request.headers.get("Authorization")?.trim();
+    const bearerMatch = authHeader?.match(/^Bearer\s+(.+)$/i);
+    if (bearerMatch?.[1]) {
+      const { data: userData } = await supabaseAdmin.auth.getUser(
+        bearerMatch[1].trim()
+      );
+      viewerId = userData?.user?.id || null;
+    }
+  }
+
+  if (!viewerId) {
+    return { allowed: false, status: 403 };
+  }
+  if (viewerId === ownerId) {
+    return { allowed: true, cacheMode: "private" };
+  }
+  if (!privacy.sharePhotos) {
+    return { allowed: false, status: 403 };
+  }
+
+  const { data: conn } = await supabaseAdmin
+    .from("connections")
+    .select("status")
+    .eq("follower_id", viewerId)
+    .eq("following_id", ownerId)
+    .eq("status", "accepted")
+    .maybeSingle();
+
+  if (!conn) {
+    return { allowed: false, status: 403 };
+  }
+
+  return { allowed: true, cacheMode: "private" };
+}
+
+function buildCacheHeaders(
+  cacheMode: "avatar" | "public" | "private"
+): Record<string, string> {
+  if (cacheMode === "avatar") {
+    return {
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "CDN-Cache-Control": "public, max-age=31536000, immutable",
+    };
+  }
+  if (cacheMode === "public") {
+    return {
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+      "CDN-Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+    };
+  }
+  return {
+    "Cache-Control": "private, no-store",
+    "CDN-Cache-Control": "private, no-store",
+    Vary: "Cookie, Authorization",
+  };
 }
 
 async function resizeBufferToWebp(input: Buffer, width: number): Promise<Buffer | null> {
@@ -63,7 +223,7 @@ export async function GET(
       return new NextResponse("Not Found", { status: 404 });
     }
 
-    const requestedWidth = parseRequestedWidth(request.url);
+    const { width: requestedWidth, hasExtraParams } = parseRequestedWidth(request.url);
     const ifNoneMatch = request.headers.get("if-none-match")?.trim() || null;
 
     // Reject path traversal before decoding or joining segments
@@ -91,6 +251,41 @@ export async function GET(
     if (keysToTry.length === 0) {
       return new NextResponse("Invalid path", { status: 400 });
     }
+
+    // Block unconfirmed staging objects from ever being served publicly
+    if (keysToTry.some((k) => k.startsWith("staging/") || k === "staging")) {
+      return new NextResponse("Forbidden", {
+        status: 403,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
+    // Prevent cache-busting CPU DoS on on-demand Sharp resizes
+    if (requestedWidth) {
+      if (hasExtraParams) {
+        return new NextResponse("Invalid query parameters", { status: 400 });
+      }
+      const rate = photoResizeRateLimiter.check(getClientIp(request));
+      if (!rate.success) {
+        return new NextResponse("Too Many Requests", {
+          status: 429,
+          headers: {
+            "Retry-After": Math.max(1, Math.ceil(rate.resetMs / 1000)).toString(),
+          },
+        });
+      }
+    }
+
+    // Enforce profile/follower access control before serving any object
+    const access = await authorizePhotoAccess(request, keysToTry[0]);
+    if (!access.allowed) {
+      return new NextResponse("Forbidden", {
+        status: access.status,
+        headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" },
+      });
+    }
+
+    const cacheHeaders = buildCacheHeaders(access.cacheMode);
 
     // 1. Serve primarily from Cloudflare R2 (streamed without full-buffer RAM allocation unless resizing)
     if (isR2Configured()) {
@@ -126,8 +321,7 @@ export async function GET(
           const effectiveEtag = buildEffectiveEtag(s3Res.ETag, requestedWidth);
           const headers: Record<string, string> = {
             "Content-Type": contentType,
-            "Cache-Control": "public, max-age=31536000, immutable",
-            "CDN-Cache-Control": "public, max-age=31536000, immutable",
+            ...cacheHeaders,
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
           };
@@ -200,8 +394,7 @@ export async function GET(
             const contentType = resolveSafeImageContentType(blob.type, testKey);
             const baseHeaders: Record<string, string> = {
               "Content-Type": contentType,
-              "Cache-Control": "public, max-age=31536000, immutable",
-              "CDN-Cache-Control": "public, max-age=31536000, immutable",
+              ...cacheHeaders,
               "X-Content-Type-Options": "nosniff",
               "Content-Security-Policy": "default-src 'none'; sandbox",
             };

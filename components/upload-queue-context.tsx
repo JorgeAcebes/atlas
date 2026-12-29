@@ -182,31 +182,44 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
         items: validItems.map((item, idx) => ({
           blob: compressedBlobs[idx],
           fileName: item.fileName,
+          shotAt: item.shotAt,
         })),
         summitId: job.summitId,
         session: freshSession,
+        commit: {
+          expectedSummitId: job.expectedSummitId,
+          takenOn: job.takenOn,
+        },
       });
 
-      const rowsToInsert = uploadResults.map((res, idx) => ({
-        user_id: job.userId,
-        summit_id: job.expectedSummitId,
-        storage_path: res.storagePath,
-        public_url: res.publicUrl,
-        file_size: res.fileSize,
-        taken_on: job.takenOn,
-        shot_at: validItems[idx].shotAt,
-      }));
+      const serverInserted = uploadResults
+        .map((res) => res.insertedPhoto)
+        .filter((row): row is SummitPhoto => Boolean(row && row.id));
 
-      const { data: insertedData, error: dbError } = await supabase
-        .from("summit_photos")
-        .insert(rowsToInsert)
-        .select();
+      let insertedPhotos: SummitPhoto[];
+      if (serverInserted.length === uploadResults.length) {
+        insertedPhotos = serverInserted;
+      } else {
+        const rowsToInsert = uploadResults.map((res, idx) => ({
+          user_id: job.userId,
+          summit_id: job.expectedSummitId,
+          storage_path: res.storagePath,
+          public_url: res.publicUrl,
+          file_size: res.fileSize,
+          taken_on: job.takenOn,
+          shot_at: validItems[idx].shotAt,
+        }));
 
-      if (dbError || !insertedData) {
-        throw new Error(dbError?.message || "No se pudieron guardar las fotos en la base de datos.");
+        const { data: insertedData, error: dbError } = await supabase
+          .from("summit_photos")
+          .insert(rowsToInsert)
+          .select();
+
+        if (dbError || !insertedData) {
+          throw new Error(dbError?.message || "No se pudieron guardar las fotos en la base de datos.");
+        }
+        insertedPhotos = insertedData as SummitPhoto[];
       }
-
-      const insertedPhotos = insertedData as SummitPhoto[];
 
       // Seed the Service Worker cache directly from the compressed local Blob so zero extra download occurs
       await Promise.all(

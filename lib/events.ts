@@ -43,6 +43,7 @@ export function purgeLocalAtlasUserStorage() {
   try {
     sessionStorage.removeItem("auto_open_panel");
     sessionStorage.removeItem("stats_active_mode");
+    sessionStorage.removeItem("app_cached_feed_items");
   } catch {}
 
   if (typeof document !== "undefined") {

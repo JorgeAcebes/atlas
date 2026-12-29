@@ -592,3 +592,104 @@ export async function syncMutualTripInvitations({
     return { isMutual: false, resolvedTripGroupId: currentTripGroupId, status: "pending" };
   }
 }
+
+/**
+ * Batched version of `syncMutualTripInvitations` for multiple selected companions.
+ * Resolves a SINGLE canonical `trip_group_id` across all selected companions before
+ * any outgoing invitations are upserted, eliminating N+1 roundtrips and preventing
+ * mixed mutual/new companion saves from deleting non-mutual invitations.
+ */
+export async function syncMutualTripInvitationsBatch({
+  currentUserId,
+  companionIds,
+  itemId,
+  subItemId,
+  startDate,
+  endDate,
+  currentRecordId,
+  currentTripGroupId,
+  recordType,
+}: {
+  currentUserId: string;
+  companionIds: string[];
+  itemId: string;
+  subItemId?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  currentRecordId?: string | null;
+  currentTripGroupId: string;
+  recordType: "ascent" | "experience";
+}): Promise<{
+  resolvedTripGroupId: string;
+  mutualCompanionIds: Set<string>;
+}> {
+  const mutualCompanionIds = new Set<string>();
+  const uniqueIds = Array.from(new Set(companionIds.filter(Boolean)));
+  if (!supabase || !currentUserId || uniqueIds.length === 0) {
+    return { resolvedTripGroupId: currentTripGroupId, mutualCompanionIds };
+  }
+
+  try {
+    const { data: incomingInvs, error } = await supabase
+      .from("record_companions")
+      .select("*")
+      .in("inviter_id", uniqueIds)
+      .eq("companion_id", currentUserId)
+      .eq("item_id", itemId)
+      .in("status", ["pending", "accepted"]);
+
+    if (error || !incomingInvs || incomingInvs.length === 0) {
+      return { resolvedTripGroupId: currentTripGroupId, mutualCompanionIds };
+    }
+
+    const matchedInvs = incomingInvs.filter((inv: any) => {
+      if (subItemId && inv.sub_item_id !== subItemId) return false;
+      return datesOverlap(startDate, endDate, inv.start_date, inv.end_date);
+    });
+
+    if (matchedInvs.length === 0) {
+      return { resolvedTripGroupId: currentTripGroupId, mutualCompanionIds };
+    }
+
+    const resolvedTripGroupId: string = matchedInvs[0].trip_group_id || currentTripGroupId;
+    const nowIso = new Date().toISOString();
+
+    await Promise.all(
+      matchedInvs.map((inv: any) => {
+        mutualCompanionIds.add(inv.inviter_id);
+        return supabase!
+          .from("record_companions")
+          .update({
+            status: "accepted",
+            companion_record_id: currentRecordId || inv.companion_record_id,
+            updated_at: nowIso,
+          })
+          .eq("id", inv.id);
+      })
+    );
+
+    if (resolvedTripGroupId !== currentTripGroupId) {
+      if (currentRecordId) {
+        const table = recordType === "ascent" ? "ascents" : "experience_records";
+        await supabase
+          .from(table)
+          .update({ trip_group_id: resolvedTripGroupId })
+          .eq("id", currentRecordId);
+      } else if (recordType === "ascent") {
+        await supabase
+          .from("ascents")
+          .update({ trip_group_id: resolvedTripGroupId })
+          .match({
+            user_id: currentUserId,
+            summit_id: itemId,
+            achieved_on: startDate,
+          });
+      }
+    }
+
+    return { resolvedTripGroupId, mutualCompanionIds };
+  } catch (err) {
+    console.warn("Could not batch sync mutual invitations:", err);
+    return { resolvedTripGroupId: currentTripGroupId, mutualCompanionIds };
+  }
+}

@@ -3,7 +3,7 @@
 import type React from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { datesOverlap, syncMutualTripInvitations } from "@/lib/companions";
+import { datesOverlap, syncMutualTripInvitationsBatch } from "@/lib/companions";
 import { formatDate, getLocalIsoDate } from "@/lib/date-utils";
 import { sortFilesByCaptureTime, sortPhotosByTime } from "@/lib/image-utils";
 import { deleteStoragePhotos, getPhotoDisplayUrl, uploadPhotoBlob } from "@/lib/photo-client";
@@ -468,26 +468,32 @@ export function useRecordMutations({
         .eq("trip_group_id", payload.currentTripGroupId)
         .eq("companion_id", session.user.id);
     } else if (tripGroupIdToSave && payload.selectedCompanions.length > 0) {
-      for (const comp of payload.selectedCompanions) {
-        const syncResult = await syncMutualTripInvitations({
-          currentUserId: session.user.id,
-          companionId: comp.id,
-          itemId: selected.id,
-          subItemId: selected.sub_item_id || null,
-          startDate: finalDate,
-          endDate: finalEndDate,
-          currentRecordId: payload.editingExpRecordId || null,
-          currentTripGroupId: tripGroupIdToSave as string,
-          recordType: isExperience ? "experience" : "ascent",
-        });
+      const selectedCompIds = payload.selectedCompanions.map((c) => c.id);
+      const batchSync = await syncMutualTripInvitationsBatch({
+        currentUserId: session.user.id,
+        companionIds: selectedCompIds,
+        itemId: selected.id,
+        subItemId: selected.sub_item_id || null,
+        startDate: finalDate,
+        endDate: finalEndDate,
+        currentRecordId: payload.editingExpRecordId || null,
+        currentTripGroupId: tripGroupIdToSave as string,
+        recordType: isExperience ? "experience" : "ascent",
+      });
 
-        const effectiveTripGroupId: string =
-          syncResult.resolvedTripGroupId || (tripGroupIdToSave as string);
+      tripGroupIdToSave = batchSync.resolvedTripGroupId;
+
+      if (batchSync.mutualCompanionIds.size > 0 && !isExperience) {
+        await supabase
+          .from("ascents")
+          .update({ trip_group_id: tripGroupIdToSave })
+          .match({ user_id: session.user.id, summit_id: selected.id, achieved_on: finalDate });
+      }
+
+      const rowsToUpsert = payload.selectedCompanions.map((comp) => {
+        const isMutual = batchSync.mutualCompanionIds.has(comp.id);
         const prevCompStatus = payload.companionStatuses[comp.id];
-        const effectiveStatus = syncResult.isMutual
-          ? "accepted"
-          : prevCompStatus || "pending";
-        tripGroupIdToSave = effectiveTripGroupId;
+        const effectiveStatus = isMutual ? "accepted" : prevCompStatus || "pending";
 
         if (
           effectiveStatus === "pending" &&
@@ -497,36 +503,29 @@ export function useRecordMutations({
           pendingNotifiedCompanionIds.push(comp.id);
         }
 
-        if (syncResult.isMutual && !isExperience) {
-          await supabase
-            .from("ascents")
-            .update({ trip_group_id: effectiveTripGroupId })
-            .match({ user_id: session.user.id, summit_id: selected.id, achieved_on: finalDate });
-        }
+        return {
+          trip_group_id: tripGroupIdToSave,
+          inviter_id: session.user.id,
+          companion_id: comp.id,
+          record_type: isExperience ? "experience" : "ascent",
+          item_type: isPeaks ? "peaks" : isExperience ? "experience" : "countries",
+          item_id: selected.id,
+          sub_item_id: selected.sub_item_id || null,
+          location_name: payload.locationName || selected.title || null,
+          start_date: finalDate,
+          end_date: finalEndDate,
+          original_start_date: finalDate,
+          original_end_date: finalEndDate,
+          lat: payload.selectedLatLng?.lat || null,
+          lng: payload.selectedLatLng?.lng || null,
+          status: effectiveStatus,
+        };
+      });
 
-        await supabase.from("record_companions").upsert(
-          {
-            trip_group_id: effectiveTripGroupId,
-            inviter_id: session.user.id,
-            companion_id: comp.id,
-            record_type: isExperience ? "experience" : "ascent",
-            item_type: isPeaks ? "peaks" : isExperience ? "experience" : "countries",
-            item_id: selected.id,
-            sub_item_id: selected.sub_item_id || null,
-            location_name: payload.locationName || selected.title || null,
-            start_date: finalDate,
-            end_date: finalEndDate,
-            original_start_date: finalDate,
-            original_end_date: finalEndDate,
-            lat: payload.selectedLatLng?.lat || null,
-            lng: payload.selectedLatLng?.lng || null,
-            status: effectiveStatus,
-          },
-          { onConflict: "trip_group_id,companion_id" }
-        );
-      }
+      await supabase
+        .from("record_companions")
+        .upsert(rowsToUpsert, { onConflict: "trip_group_id,companion_id" });
 
-      const selectedCompIds = payload.selectedCompanions.map((c) => c.id);
       if (selectedCompIds.length > 0) {
         await supabase
           .from("record_companions")
@@ -556,15 +555,17 @@ export function useRecordMutations({
     if (payload.deletedRecordPhotoIds.length > 0) {
       const toDelete = photos.filter((p) => deletedSet.has(p.id));
       const storagePaths = toDelete.map((p) => p.storage_path).filter(Boolean);
-      if (storagePaths.length > 0) {
-        await deleteStoragePhotos({ paths: storagePaths, session, supabase });
-      }
-      await supabase
+      const { error: delPhotosErr } = await supabase
         .from("summit_photos")
         .delete()
         .in("id", payload.deletedRecordPhotoIds)
         .eq("user_id", session.user.id);
-      setPhotos((prev) => prev.filter((p) => !deletedSet.has(p.id)));
+      if (!delPhotosErr) {
+        if (storagePaths.length > 0) {
+          await deleteStoragePhotos({ paths: storagePaths, session, supabase });
+        }
+        setPhotos((prev) => prev.filter((p) => !deletedSet.has(p.id)));
+      }
     }
 
     const availableSlots = Math.max(
@@ -1007,7 +1008,6 @@ export function useRecordMutations({
         if (!supabase || !session) return;
         setSaving(true);
         setNotice("Eliminando foto...");
-        await deleteStoragePhotos({ paths: [photo.storage_path], session, supabase });
         const { error: dbError } = await supabase
           .from("summit_photos")
           .delete()
@@ -1017,6 +1017,7 @@ export function useRecordMutations({
           setSaving(false);
           return;
         }
+        await deleteStoragePhotos({ paths: [photo.storage_path], session, supabase });
         setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
         setLightboxPhoto(null);
         if (typeof window !== "undefined" && window.location.hash === "#lightbox") {
@@ -1041,8 +1042,8 @@ export function useRecordMutations({
         setNotice("Eliminando fotos...");
         const storagePaths = photos
           .filter((p) => selectedPhotosForEdit.includes(p.id))
-          .map((p) => p.storage_path);
-        await deleteStoragePhotos({ paths: storagePaths, session, supabase });
+          .map((p) => p.storage_path)
+          .filter(Boolean);
         const { error: dbError } = await supabase
           .from("summit_photos")
           .delete()
@@ -1051,6 +1052,9 @@ export function useRecordMutations({
           setNotice(dbError.message);
           setSaving(false);
           return;
+        }
+        if (storagePaths.length > 0) {
+          await deleteStoragePhotos({ paths: storagePaths, session, supabase });
         }
         setPhotos((prev) => prev.filter((p) => !selectedPhotosForEdit.includes(p.id)));
         setSelectedPhotosForEdit([]);
@@ -1108,6 +1112,19 @@ export function useRecordMutations({
     if (!editorPhoto || !supabase || !session) return;
     window.history.back();
 
+    const prevPhotoSnapshot = {
+      storage_path: editorPhoto.storage_path,
+      public_url: editorPhoto.public_url,
+    };
+    const restorePrevPhoto = () => {
+      setPhotos((prev) =>
+        prev.map((p) => (p.id === editorPhoto.id ? { ...p, ...prevPhotoSnapshot } : p))
+      );
+      setLightboxPhoto((prev) =>
+        prev && prev.id === editorPhoto.id ? { ...prev, ...prevPhotoSnapshot } : prev
+      );
+    };
+
     const tempUrl = URL.createObjectURL(blob);
     setPhotos((prev) => prev.map((p) => (p.id === editorPhoto.id ? { ...p, public_url: tempUrl } : p)));
     if (lightboxPhoto?.id === editorPhoto.id) {
@@ -1115,6 +1132,7 @@ export function useRecordMutations({
     }
 
     setSaving(true);
+    let uploadedStoragePath: string | null = null;
     try {
       const uploadResult = await uploadPhotoBlob({
         blob,
@@ -1123,6 +1141,7 @@ export function useRecordMutations({
         session,
         supabase,
       });
+      uploadedStoragePath = uploadResult.storagePath;
       const finalUrl = getPhotoDisplayUrl(uploadResult.publicUrl, uploadResult.storagePath);
       const { error: dbError } = await supabase
         .from("summit_photos")
@@ -1134,7 +1153,7 @@ export function useRecordMutations({
         .eq("id", editorPhoto.id);
 
       if (!dbError) {
-        await deleteStoragePhotos({ paths: [editorPhoto.storage_path], session, supabase });
+        await deleteStoragePhotos({ paths: [prevPhotoSnapshot.storage_path], session, supabase });
         setPhotos((prev) =>
           prev.map((p) =>
             p.id === editorPhoto.id
@@ -1159,9 +1178,17 @@ export function useRecordMutations({
         );
         setNotice("Foto editada correctamente.");
       } else {
+        if (uploadedStoragePath) {
+          await deleteStoragePhotos({ paths: [uploadedStoragePath], session, supabase }).catch(() => {});
+        }
+        restorePrevPhoto();
         setNotice("Error al actualizar la base de datos.");
       }
     } catch (uploadErr: any) {
+      if (uploadedStoragePath) {
+        await deleteStoragePhotos({ paths: [uploadedStoragePath], session, supabase }).catch(() => {});
+      }
+      restorePrevPhoto();
       setNotice(uploadErr.message || "Error al subir la imagen editada.");
     } finally {
       URL.revokeObjectURL(tempUrl);

@@ -17,17 +17,37 @@ export function DeleteAccountModal({
   onClose,
 }: DeleteAccountModalProps) {
   const [confirmationInput, setConfirmationInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [requiresPassword, setRequiresPassword] = useState(true);
 
   const expectedText = `atlas-${(username || "").toLowerCase().trim()}`;
-  const isMatch = confirmationInput.trim().toLowerCase() === expectedText;
+  const isMatch =
+    confirmationInput.trim().toLowerCase() === expectedText &&
+    (!requiresPassword || passwordInput.length > 0);
 
   useEffect(() => {
     if (!isOpen) return;
     setConfirmationInput("");
+    setPasswordInput("");
     setErrorMessage("");
     setIsDeleting(false);
+
+    if (supabase) {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          const user = data?.session?.user;
+          const providers: string[] = Array.isArray(user?.app_metadata?.providers)
+            ? user.app_metadata.providers
+            : user?.app_metadata?.provider
+              ? [user.app_metadata.provider]
+              : [];
+          setRequiresPassword(providers.length === 0 || providers.includes("email"));
+        })
+        .catch(() => setRequiresPassword(true));
+    }
 
     lockScroll();
     document.documentElement.style.overflow = "hidden";
@@ -73,6 +93,10 @@ export function DeleteAccountModal({
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
+        body: JSON.stringify({
+          confirmation: confirmationInput.trim(),
+          password: passwordInput,
+        }),
       });
 
       const result = await response.json().catch(() => ({}));
@@ -307,6 +331,51 @@ export function DeleteAccountModal({
             }}
           />
         </div>
+
+        {requiresPassword && (
+          <div>
+            <label
+              htmlFor="delete-password-input"
+              style={{
+                display: "block",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                marginBottom: "0.45rem",
+                color: "var(--ink, #18342d)",
+              }}
+            >
+              Confirma tu contraseña actual:
+            </label>
+            <input
+              id="delete-password-input"
+              type="password"
+              disabled={isDeleting}
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter" && isMatch && !isDeleting) {
+                  e.preventDefault();
+                  handleDelete();
+                }
+              }}
+              placeholder="Contraseña actual"
+              autoComplete="current-password"
+              style={{
+                width: "100%",
+                padding: "0.6rem 0.75rem",
+                fontSize: "0.9rem",
+                borderRadius: "4px",
+                border: `1.5px solid ${passwordInput.length > 0 ? "var(--danger, #a34f3d)" : "var(--line, #dce4da)"}`,
+                outline: "none",
+                backgroundColor: "#ffffff",
+                color: "var(--ink, #18342d)",
+              }}
+            />
+          </div>
+        )}
 
         {errorMessage && (
           <p

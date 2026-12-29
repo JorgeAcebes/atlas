@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { predefinedCategories } from "@/data/experiences";
 import { countriesById, peaksById } from "@/lib/progress-utils";
+import { isSafePushEndpoint } from "@/lib/push-validation";
 
 export type PushItemKind = "country" | "peak" | "experience";
 
@@ -104,6 +105,10 @@ export async function sendPushToUsers(options: {
 
   await Promise.all(
     subs.map(async (sub: any) => {
+      if (!isSafePushEndpoint(sub?.endpoint)) {
+        if (sub?.id) staleIds.push(sub.id);
+        return;
+      }
       try {
         await webpush.sendNotification(
           {
@@ -114,7 +119,7 @@ export async function sendPushToUsers(options: {
             },
           },
           message,
-          { TTL: 86400 }
+          { TTL: 86400, timeout: 5000 }
         );
         sent += 1;
       } catch (err: any) {

@@ -627,7 +627,18 @@ async function executeToolCall(
         return toolSuccess(data);
       }
       case "upload_photo": {
-        const parsed = parseBase64Image(String(args.image_base64 || ""));
+        const rawBase64 = String(args.image_base64 || "");
+        const maxBase64Chars = Math.ceil((MAX_DIRECT_BASE64_BYTES * 4) / 3) + 256;
+        if (rawBase64.length > maxBase64Chars) {
+          return toolError({
+            code: "payload_too_large",
+            title: "Imagen demasiado grande para subida directa",
+            detail: `La cadena base64 supera el límite directo de ${MAX_DIRECT_BASE64_BYTES} bytes.`,
+            resolution:
+              "Usa create_photo_upload_intent -> HTTP PUT a upload_url -> confirm_photo_upload para imágenes de hasta 15 MB.",
+          });
+        }
+        const parsed = parseBase64Image(rawBase64);
         if (!parsed) {
           return toolError({
             code: "invalid_base64",
@@ -966,11 +977,45 @@ async function processSingleRpcMessage(
   }
 }
 
+function isAllowedMcpOrigin(request: Request, baseUrl: string): boolean {
+  const origin = request.headers.get("Origin")?.trim();
+  if (!origin) return true; // Non-browser MCP clients do not send Origin
+  try {
+    const parsedOrigin = new URL(origin);
+    const parsedBase = new URL(baseUrl);
+    if (parsedOrigin.origin === parsedBase.origin) return true;
+    const extraAllowed = (process.env.MCP_ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (extraAllowed.includes(parsedOrigin.origin)) return true;
+    if (
+      process.env.NODE_ENV !== "production" &&
+      (parsedOrigin.hostname === "localhost" || parsedOrigin.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleMcpPost(
   request: Request,
   options?: { supabaseAdminOverride?: any }
 ): Promise<NextResponse> {
   const baseUrl = getAppBaseUrl(request);
+  if (!isAllowedMcpOrigin(request, baseUrl)) {
+    return jsonResponse(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32003, message: "Forbidden: untrusted Origin header." },
+      },
+      403
+    );
+  }
   const ip = getClientIp(request);
   const rate = mcpRateLimiter.check(ip);
   const rateHeaders = buildRateLimitHeaders(rate);
@@ -1093,6 +1138,22 @@ export async function handleMcpPost(
 
 export async function handleMcpGet(request: Request): Promise<NextResponse> {
   const baseUrl = getAppBaseUrl(request);
+  if (!isAllowedMcpOrigin(request, baseUrl)) {
+    return jsonResponse(
+      { error: "Forbidden: untrusted Origin header." },
+      403
+    );
+  }
+  const ip = getClientIp(request);
+  const rate = mcpRateLimiter.check(ip);
+  const rateHeaders = buildRateLimitHeaders(rate);
+  if (!rate.success) {
+    return jsonResponse(
+      { error: "Rate limit exceeded. Honor Retry-After before retrying." },
+      429,
+      rateHeaders
+    );
+  }
   const accept = (request.headers.get("Accept") || "").toLowerCase();
 
   if (accept.includes("text/event-stream") && !accept.includes("application/json")) {

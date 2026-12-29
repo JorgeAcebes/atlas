@@ -11,6 +11,7 @@ export interface UploadPhotoResult {
   publicUrl: string;
   storagePath: string;
   fileSize: number;
+  insertedPhoto?: any;
 }
 
 function getPhotoBasePrefix(): string {
@@ -119,8 +120,13 @@ export async function uploadPhotoBlob(options: {
   summitId?: string;
   session: any;
   supabase?: any;
+  commit?: {
+    expectedSummitId: string;
+    takenOn: string;
+    shotAt?: string;
+  };
 }): Promise<UploadPhotoResult> {
-  const { blob, fileName, summitId, session } = options;
+  const { blob, fileName, summitId, session, commit } = options;
 
   if (!session?.access_token) {
     throw new Error("Sesión no disponible para subir la foto.");
@@ -130,6 +136,12 @@ export async function uploadPhotoBlob(options: {
   formData.append("file", blob, fileName);
   formData.append("fileName", fileName);
   if (summitId) formData.append("summitId", summitId);
+  if (commit) {
+    formData.append("commit", "true");
+    formData.append("expectedSummitId", commit.expectedSummitId);
+    formData.append("takenOn", commit.takenOn);
+    formData.append("shotAts", JSON.stringify([commit.shotAt || new Date().toISOString()]));
+  }
 
   const res = await fetch("/api/photos/upload", {
     method: "POST",
@@ -152,6 +164,7 @@ export async function uploadPhotoBlob(options: {
       publicUrl: getPhotoDisplayUrl(data.publicUrl, data.storagePath),
       storagePath: data.storagePath,
       fileSize: data.fileSize || blob.size,
+      ...(data.insertedPhoto ? { insertedPhoto: data.insertedPhoto } : {}),
     };
   }
 
@@ -176,19 +189,23 @@ const MAX_BATCH_FILES = 4;
  * (respecting Vercel's 4.5 MB body limit) to cut auth + storage-cap roundtrips.
  */
 export async function uploadPhotoBlobsBatch(options: {
-  items: Array<{ blob: Blob; fileName: string }>;
+  items: Array<{ blob: Blob; fileName: string; shotAt?: string }>;
   summitId?: string;
   session: any;
+  commit?: {
+    expectedSummitId: string;
+    takenOn: string;
+  };
 }): Promise<UploadPhotoResult[]> {
-  const { items, summitId, session } = options;
+  const { items, summitId, session, commit } = options;
   if (!items || items.length === 0) return [];
   if (!session?.access_token) {
     throw new Error("Sesión no disponible para subir las fotos.");
   }
 
   // Partition into safe payload chunks (<= 3.5 MB and <= 4 files per HTTP request)
-  const chunks: Array<Array<{ blob: Blob; fileName: string }>> = [];
-  let currentChunk: Array<{ blob: Blob; fileName: string }> = [];
+  const chunks: Array<Array<{ blob: Blob; fileName: string; shotAt?: string }>> = [];
+  let currentChunk: Array<{ blob: Blob; fileName: string; shotAt?: string }> = [];
   let currentBytes = 0;
 
   for (const item of items) {
@@ -214,6 +231,15 @@ export async function uploadPhotoBlobsBatch(options: {
           fileName: chunk[0].fileName,
           summitId,
           session,
+          ...(commit
+            ? {
+                commit: {
+                  expectedSummitId: commit.expectedSummitId,
+                  takenOn: commit.takenOn,
+                  shotAt: chunk[0].shotAt,
+                },
+              }
+            : {}),
         });
         return [single];
       }
@@ -224,6 +250,15 @@ export async function uploadPhotoBlobsBatch(options: {
         formData.append("fileNames", entry.fileName);
       }
       if (summitId) formData.append("summitId", summitId);
+      if (commit) {
+        formData.append("commit", "true");
+        formData.append("expectedSummitId", commit.expectedSummitId);
+        formData.append("takenOn", commit.takenOn);
+        formData.append(
+          "shotAts",
+          JSON.stringify(chunk.map((e) => e.shotAt || new Date().toISOString()))
+        );
+      }
 
       const res = await fetch("/api/photos/upload", {
         method: "POST",
@@ -242,10 +277,12 @@ export async function uploadPhotoBlobsBatch(options: {
       }
 
       if (res.ok && Array.isArray(data?.uploads)) {
+        const dbRows = Array.isArray(data?.insertedPhotos) ? data.insertedPhotos : null;
         return data.uploads.map((u: any, idx: number) => ({
           publicUrl: getPhotoDisplayUrl(u.publicUrl, u.storagePath),
           storagePath: u.storagePath,
           fileSize: u.fileSize || chunk[idx]?.blob?.size || 0,
+          ...(dbRows?.[idx] ? { insertedPhoto: dbRows[idx] } : {}),
         })) as UploadPhotoResult[];
       }
 

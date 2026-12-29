@@ -4,6 +4,7 @@ import type React from "react";
 import type { Session } from "@supabase/supabase-js";
 import { predefinedCategories } from "@/data/experiences";
 import { supabase } from "@/lib/supabase";
+import { deleteStoragePhotos } from "@/lib/photo-client";
 import type { ExperienceRecord, HiddenItem, SelectedItem, SummitPhoto } from "../types";
 
 interface UseCustomExperiencesOptions {
@@ -272,15 +273,32 @@ export function useCustomExperiences({
               prev.filter((r) => !deletedExpSet.has(r.experience_id))
             );
 
-            await Promise.all(
-              deletedExpIds.map((expId) =>
-                supabase!
-                  .from("summit_photos")
-                  .delete()
-                  .eq("user_id", session.user.id)
-                  .or(`summit_id.eq.${expId},summit_id.like.${expId}::%`)
-              )
-            );
+            // Collect matching DB photo rows first so we clean up both DB and R2 safely
+            const orClause = deletedExpIds
+              .map((expId) => `summit_id.eq.${expId},summit_id.like.${expId}::%`)
+              .join(",");
+            const { data: photosToDelete } = await supabase
+              .from("summit_photos")
+              .select("id, storage_path")
+              .eq("user_id", session.user.id)
+              .or(orClause);
+
+            const photoIds = (photosToDelete || []).map((p: any) => p.id).filter(Boolean);
+            const storagePaths = (photosToDelete || [])
+              .map((p: any) => p.storage_path)
+              .filter(Boolean);
+
+            if (photoIds.length > 0) {
+              const { error: photoDelErr } = await supabase
+                .from("summit_photos")
+                .delete()
+                .in("id", photoIds)
+                .eq("user_id", session.user.id);
+              if (!photoDelErr && storagePaths.length > 0) {
+                await deleteStoragePhotos({ paths: storagePaths, session, supabase });
+              }
+            }
+
             setPhotos((prev) =>
               prev.filter((p) => !deletedExpSet.has((p.summit_id || "").split("::")[0]))
             );

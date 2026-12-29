@@ -213,44 +213,56 @@ export function useTrackerData({
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedAscentsByUser[targetId] = ascents;
-      scheduleLocalCacheWrite(`app_tracker_ascents_${targetId}`, ascents);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_ascents_${targetId}`, ascents);
+      }
     }
-  }, [ascents, targetId]);
+  }, [ascents, targetId, isReadOnly]);
 
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedExperienceRecordsByUser[targetId] = experienceRecords;
-      scheduleLocalCacheWrite(`app_tracker_exp_records_${targetId}`, experienceRecords);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_exp_records_${targetId}`, experienceRecords);
+      }
     }
-  }, [experienceRecords, targetId]);
+  }, [experienceRecords, targetId, isReadOnly]);
 
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedPhotosByUser[targetId] = photos;
-      scheduleLocalCacheWrite(`app_tracker_photos_${targetId}`, photos);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_photos_${targetId}`, photos);
+      }
     }
-  }, [photos, targetId]);
+  }, [photos, targetId, isReadOnly]);
 
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedCustomExperiencesByUser[targetId] = customExperiences;
-      scheduleLocalCacheWrite(`app_tracker_custom_exp_${targetId}`, customExperiences);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_custom_exp_${targetId}`, customExperiences);
+      }
     }
-  }, [customExperiences, targetId]);
+  }, [customExperiences, targetId, isReadOnly]);
 
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedCustomCategoriesByUser[targetId] = customCategories;
-      scheduleLocalCacheWrite(`app_tracker_custom_cat_${targetId}`, customCategories);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_custom_cat_${targetId}`, customCategories);
+      }
     }
-  }, [customCategories, targetId]);
+  }, [customCategories, targetId, isReadOnly]);
 
   useEffect(() => {
     if (targetId && prevTargetIdRef.current === targetId) {
       cachedHiddenItemsByUser[targetId] = hiddenItems;
-      scheduleLocalCacheWrite(`app_tracker_hidden_items_${targetId}`, hiddenItems);
+      if (!isReadOnly) {
+        scheduleLocalCacheWrite(`app_tracker_hidden_items_${targetId}`, hiddenItems);
+      }
     }
-  }, [hiddenItems, targetId]);
+  }, [hiddenItems, targetId, isReadOnly]);
 
   // Derive accepted following set from shared social cache without duplicate connections queries
   useEffect(() => {

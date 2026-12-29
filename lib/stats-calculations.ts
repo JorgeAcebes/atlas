@@ -578,6 +578,7 @@ export function buildAllTimelines(
 
   const visibleExperienceIds = new Set<string>();
   const expNameByKey = new Map<string, string>();
+  const customExpIdSet = new Set<string>();
   const hasDefinitionCatalog = Boolean(options);
 
   if (options) {
@@ -590,7 +591,9 @@ export function buildAllTimelines(
     }
 
     for (const ce of options.customExperiences || []) {
-      if (!ce?.id || hiddenExperienceIds.has(ce.id)) continue;
+      if (!ce?.id) continue;
+      customExpIdSet.add(ce.id);
+      if (hiddenExperienceIds.has(ce.id)) continue;
       if (ce.static_category_id && hiddenCategoryIds.has(ce.static_category_id)) continue;
       if (ce.category_id && options.customCategories && !visibleCustomCatIds.has(ce.category_id)) {
         continue;
@@ -618,10 +621,17 @@ export function buildAllTimelines(
   for (const a of ascents) {
     if (a.is_wishlist) continue;
 
-    if (a.summit_id?.startsWith("exp-") || a.summit_id?.startsWith("custom-")) {
-      if (hasDefinitionCatalog && !visibleExperienceIds.has(a.summit_id)) continue;
-      const summitId = a.sub_item_id ? `${a.summit_id}::${a.sub_item_id}` : a.summit_id;
-      const name = resolveExperienceName(a.summit_id, summitId);
+    const baseAscentId = a.summit_id?.split("::")[0] || "";
+    if (
+      a.summit_id?.startsWith("exp-") ||
+      a.summit_id?.startsWith("custom-") ||
+      (baseAscentId && customExpIdSet.has(baseAscentId))
+    ) {
+      if (hasDefinitionCatalog && !visibleExperienceIds.has(baseAscentId)) continue;
+      const summitId = a.sub_item_id && !a.summit_id.includes("::")
+        ? `${baseAscentId}::${a.sub_item_id}`
+        : a.summit_id;
+      const name = resolveExperienceName(baseAscentId, summitId);
       expTimelineRecords.push({
         groupKey: summitId,
         item: { name },

@@ -156,6 +156,20 @@ export async function POST(request: Request) {
             ? body.data_url
             : "";
 
+      const maxBase64Chars = Math.ceil((MAX_DIRECT_BASE64_BYTES * 4) / 3) + 256;
+      if (rawBase64.length > maxBase64Chars) {
+        return problemResponse({
+          status: 413,
+          code: "payload_too_large",
+          title: "Imagen demasiado grande para subida directa JSON",
+          detail: `La cadena base64 supera el límite directo de ${MAX_DIRECT_BASE64_BYTES} bytes.`,
+          resolution:
+            "Usa POST /api/v1/photos/upload-intent -> PUT a upload_url -> POST /api/v1/photos/confirm para subir archivos de hasta 15 MB.",
+          headers: guard.headers,
+          baseUrl: guard.baseUrl,
+        });
+      }
+
       const parsed = parseBase64Image(rawBase64);
       if (!parsed) {
         return problemResponse({

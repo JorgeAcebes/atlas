@@ -1,33 +1,16 @@
+import { createServiceRoleClient } from "@/lib/api-auth";
 import {
   corsPreflightResponse,
   jsonResponse,
   problemResponse,
 } from "@/lib/api-http";
 import { guardAuthenticatedApi } from "@/lib/api-route-utils";
+import { isSafePushEndpoint, isValidWebPushKeys } from "@/lib/push-validation";
+
+const MAX_SUBSCRIPTIONS_PER_USER = 10;
 
 export function OPTIONS() {
   return corsPreflightResponse();
-}
-
-function isSafePushEndpoint(rawUrl: string): boolean {
-  if (!rawUrl || rawUrl.length > 2048) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-  if (parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
-    return false;
-  }
-  // Reject IPv6 addresses and raw IPv4 literals (private/loopback/link-local/metadata SSRF prevention)
-  if (host.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
-    return false;
-  }
-  return host.includes(".");
 }
 
 export async function POST(request: Request) {
@@ -52,19 +35,83 @@ export async function POST(request: Request) {
   const p256dh = typeof body?.keys?.p256dh === "string" ? body.keys.p256dh.trim() : "";
   const authSecret = typeof body?.keys?.auth === "string" ? body.keys.auth.trim() : "";
 
-  if (!isSafePushEndpoint(endpoint) || !p256dh || !authSecret) {
+  if (!isSafePushEndpoint(endpoint) || !isValidWebPushKeys(p256dh, authSecret)) {
     return problemResponse({
       status: 400,
       code: "invalid_push_subscription",
       title: "Suscripción push inválida",
-      detail: "Se requiere un endpoint HTTPS válido junto con keys.p256dh y keys.auth.",
+      detail:
+        "Se requiere un endpoint HTTPS de un servicio Web Push oficial junto con claves p256dh y auth válidas.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });
   }
 
+  const adminClient = createServiceRoleClient();
+  if (!adminClient) {
+    return problemResponse({
+      status: 503,
+      code: "server_misconfigured",
+      title: "Configuración incompleta",
+      detail: "No se pudo guardar la suscripción push en este momento.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
+  // Prevent cross-user hijacking of an existing push endpoint
+  const { data: existingSub, error: existingErr } = await adminClient
+    .from("push_subscriptions")
+    .select("id, user_id, p256dh, auth")
+    .eq("endpoint", endpoint)
+    .maybeSingle();
+
+  if (existingErr) {
+    console.error("[Push Subscribe] Error checking existing endpoint:", existingErr.message);
+    return problemResponse({
+      status: 500,
+      code: "database_error",
+      title: "Error al guardar suscripción push",
+      detail: "Error interno de base de datos.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
+  if (existingSub && existingSub.user_id !== guard.auth.userId) {
+    const sameDeviceKeys =
+      existingSub.p256dh === p256dh && existingSub.auth === authSecret;
+    if (!sameDeviceKeys) {
+      return problemResponse({
+        status: 409,
+        code: "subscription_conflict",
+        title: "Suscripción ya registrada",
+        detail: "Este endpoint ya está asociado a otra cuenta.",
+        headers: guard.headers,
+        baseUrl: guard.baseUrl,
+      });
+    }
+  }
+
+  if (!existingSub) {
+    const { count } = await adminClient
+      .from("push_subscriptions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", guard.auth.userId);
+    if ((count ?? 0) >= MAX_SUBSCRIPTIONS_PER_USER) {
+      return problemResponse({
+        status: 409,
+        code: "subscription_limit_exceeded",
+        title: "Límite de dispositivos alcanzado",
+        detail: `Puedes tener como máximo ${MAX_SUBSCRIPTIONS_PER_USER} dispositivos suscritos a notificaciones.`,
+        headers: guard.headers,
+        baseUrl: guard.baseUrl,
+      });
+    }
+  }
+
   const userAgent = request.headers.get("user-agent")?.slice(0, 300) || null;
-  const { error } = await guard.auth.supabase
+  const { error } = await adminClient
     .from("push_subscriptions")
     .upsert(
       {
@@ -87,11 +134,12 @@ export async function POST(request: Request) {
     );
 
   if (error) {
+    console.error("[Push Subscribe] Error saving subscription:", error.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al guardar suscripción push",
-      detail: error.message,
+      detail: "Error interno de base de datos.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });
@@ -136,11 +184,12 @@ export async function DELETE(request: Request) {
 
   const { error } = await query;
   if (error) {
+    console.error("[Push Unsubscribe] Error deleting subscription:", error.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al eliminar suscripción push",
-      detail: error.message,
+      detail: "Error interno de base de datos.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });

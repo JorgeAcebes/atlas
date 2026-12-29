@@ -229,12 +229,17 @@ DROP POLICY IF EXISTS "Users can delete connections they are part of" ON public.
 CREATE POLICY "Users can delete connections they are part of" ON public.connections
   FOR DELETE USING ((select auth.uid()) = follower_id OR (select auth.uid()) = following_id);
 
--- public.custom_categories
-DROP POLICY IF EXISTS "Users can manage their own custom categories" ON public.custom_categories;
-CREATE POLICY "Users can manage their own custom categories" ON public.custom_categories
-  FOR ALL
-  USING ((select auth.uid()) = user_id)
-  WITH CHECK ((select auth.uid()) = user_id);
+-- public.custom_categories (guarded for clean replay when legacy table is absent)
+DO $$
+BEGIN
+  IF to_regclass('public.custom_categories') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "Users can manage their own custom categories" ON public.custom_categories;
+    CREATE POLICY "Users can manage their own custom categories" ON public.custom_categories
+      FOR ALL
+      USING ((select auth.uid()) = user_id)
+      WITH CHECK ((select auth.uid()) = user_id);
+  END IF;
+END $$;
 
 -- public.custom_experience_categories
 DROP POLICY IF EXISTS "Public and connections can read custom categories" ON public.custom_experience_categories;
@@ -371,29 +376,42 @@ DROP POLICY IF EXISTS "Delete record companions policy" ON public.record_compani
 CREATE POLICY "Delete record companions policy" ON public.record_companions
   FOR DELETE USING ((select auth.uid()) = inviter_id OR (select auth.uid()) = companion_id);
 
--- public.feed_comments & public.feed_likes (legacy policies retained with initplan optimization)
-DROP POLICY IF EXISTS "Users can insert their own comments" ON public.feed_comments;
-CREATE POLICY "Users can insert their own comments" ON public.feed_comments
-  FOR INSERT WITH CHECK ((select auth.uid()) = user_id);
+-- public.feed_comments & public.feed_likes (guarded for clean replay when legacy tables are absent)
+DO $$
+BEGIN
+  IF to_regclass('public.feed_comments') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "Users can insert their own comments" ON public.feed_comments;
+    CREATE POLICY "Users can insert their own comments" ON public.feed_comments
+      FOR INSERT WITH CHECK ((select auth.uid()) = user_id);
 
-DROP POLICY IF EXISTS "Users can delete their own comments" ON public.feed_comments;
-CREATE POLICY "Users can delete their own comments" ON public.feed_comments
-  FOR DELETE USING ((select auth.uid()) = user_id);
+    DROP POLICY IF EXISTS "Users can delete their own comments" ON public.feed_comments;
+    CREATE POLICY "Users can delete their own comments" ON public.feed_comments
+      FOR DELETE USING ((select auth.uid()) = user_id);
+  END IF;
 
-DROP POLICY IF EXISTS "Users can insert their own likes" ON public.feed_likes;
-CREATE POLICY "Users can insert their own likes" ON public.feed_likes
-  FOR INSERT WITH CHECK ((select auth.uid()) = user_id);
+  IF to_regclass('public.feed_likes') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "Users can insert their own likes" ON public.feed_likes;
+    CREATE POLICY "Users can insert their own likes" ON public.feed_likes
+      FOR INSERT WITH CHECK ((select auth.uid()) = user_id);
 
-DROP POLICY IF EXISTS "Users can delete their own likes" ON public.feed_likes;
-CREATE POLICY "Users can delete their own likes" ON public.feed_likes
-  FOR DELETE USING ((select auth.uid()) = user_id);
+    DROP POLICY IF EXISTS "Users can delete their own likes" ON public.feed_likes;
+    CREATE POLICY "Users can delete their own likes" ON public.feed_likes
+      FOR DELETE USING ((select auth.uid()) = user_id);
+  END IF;
+END $$;
 
 -- 4. Covering indexes for unindexed foreign keys
 CREATE INDEX IF NOT EXISTS idx_custom_experiences_category_id
   ON public.custom_experiences(category_id);
 
-CREATE INDEX IF NOT EXISTS idx_custom_categories_user_id
-  ON public.custom_categories(user_id);
-
-CREATE INDEX IF NOT EXISTS idx_feed_comments_user_id
-  ON public.feed_comments(user_id);
+DO $$
+BEGIN
+  IF to_regclass('public.custom_categories') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_custom_categories_user_id
+      ON public.custom_categories(user_id);
+  END IF;
+  IF to_regclass('public.feed_comments') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_feed_comments_user_id
+      ON public.feed_comments(user_id);
+  END IF;
+END $$;

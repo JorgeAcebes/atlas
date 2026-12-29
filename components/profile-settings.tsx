@@ -189,6 +189,7 @@ export function ProfileSettings({
     }
 
     let oldAvatarToDelete: string | null = null;
+    let uploadedAvatarPath: string | null = null;
 
     try {
       if (avatarFile) {
@@ -207,6 +208,7 @@ export function ProfileSettings({
             session,
             supabase,
           });
+          uploadedAvatarPath = uploadResult.storagePath;
           const newAvatarUrl = getPhotoDisplayUrl(uploadResult.publicUrl, uploadResult.storagePath);
 
           if (profile?.avatar_url) {
@@ -242,6 +244,11 @@ export function ProfileSettings({
       const { error } = await supabase.from("profiles").upsert(updates);
 
       if (error) {
+        if (uploadedAvatarPath) {
+          deleteStoragePhotos({ paths: [uploadedAvatarPath], session, supabase }).catch((e) =>
+            console.warn("Fallo no crítico al limpiar avatar huérfano:", e)
+          );
+        }
         setError(
           error.message.includes("unique")
             ? "Ese nombre de usuario ya está en uso."
@@ -262,6 +269,9 @@ export function ProfileSettings({
         }, 750);
       }
     } catch (err: any) {
+      if (uploadedAvatarPath && supabase && session) {
+        deleteStoragePhotos({ paths: [uploadedAvatarPath], session, supabase }).catch(() => {});
+      }
       setError(err?.message || "No se pudo guardar el perfil.");
     } finally {
       setSaving(false);

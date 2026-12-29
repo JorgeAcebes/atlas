@@ -1,9 +1,13 @@
+import { createServiceRoleClient } from "@/lib/api-auth";
 import {
   corsPreflightResponse,
   jsonResponse,
   problemResponse,
 } from "@/lib/api-http";
 import { guardAuthenticatedApi } from "@/lib/api-route-utils";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function OPTIONS() {
   return corsPreflightResponse();
@@ -17,9 +21,32 @@ export async function DELETE(
   if (!guard.ok) return guard.response;
 
   const { id } = await context.params;
+  if (!UUID_REGEX.test(id)) {
+    return problemResponse({
+      status: 400,
+      code: "invalid_id",
+      title: "ID de API Key inválido",
+      detail: "El identificador de la clave debe ser un UUID válido.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
+  const adminClient = createServiceRoleClient();
+  if (!adminClient) {
+    return problemResponse({
+      status: 503,
+      code: "server_misconfigured",
+      title: "Configuración del servidor incompleta",
+      detail: "No se pudo revocar la API Key en este momento.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
   const revokedAt = new Date().toISOString();
 
-  const { data, error } = await guard.auth.supabase
+  const { data, error } = await adminClient
     .from("api_keys")
     .update({ revoked_at: revokedAt })
     .eq("id", id)
@@ -29,11 +56,12 @@ export async function DELETE(
     .maybeSingle();
 
   if (error) {
+    console.error("[API Keys DELETE] Database error:", error.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al revocar API Key",
-      detail: error.message,
+      detail: "Error interno de base de datos.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });

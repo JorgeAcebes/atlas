@@ -312,7 +312,8 @@ export async function authenticateApiRequest(
     };
   }
 
-  const dbClient = adminClient || scopedClient || authVerifierClient;
+  // Use user-scoped JWT client so Postgres RLS and immutability triggers remain enforced
+  const dbClient = scopedClient || authVerifierClient;
 
   return {
     ok: true,

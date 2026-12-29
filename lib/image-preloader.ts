@@ -2,7 +2,7 @@
 
 import { SIGNED_OUT_EVENT } from "@/lib/events";
 
-export const ATLAS_PHOTOS_CACHE_NAME = "atlas-photos-v16";
+export const ATLAS_PHOTOS_CACHE_NAME = "atlas-photos-v17";
 
 const preloadedImageUrls = new Set<string>();
 const decodedImageUrls = new Set<string>();
