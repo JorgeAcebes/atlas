@@ -231,6 +231,19 @@ describe("CollectiveMap horizontal fullscreen mode & resolver wiring", () => {
     expect(collectiveCss).toContain("@media (max-height: 540px)");
   });
 
+  it("renders Option B stacked-avatar CollectiveFullscreenCard in fullscreen before expanding visitors panel", () => {
+    const collective = readFile("components/collective-map.tsx");
+    const panel = readFile("components/maps/collective-visitors-panel.tsx");
+    const collectiveCss = readFile("components/maps/collective-map.css");
+
+    expect(collective).toContain("CollectiveFullscreenCard");
+    expect(collective).toContain("expandedVisitors");
+    expect(panel).toContain("collective-fullscreen-card__avatars");
+    expect(panel).toContain("visitors.slice(0, 3)");
+    expect(collectiveCss).toContain(".collective-fullscreen-card--experience");
+    expect(collectiveCss).toContain(".collective-fullscreen-card__avatar");
+  });
+
   it("prevents sub-pixel white seams between Leaflet raster tiles at fractional zoom", () => {
     const mapsCss = readFile("styles/maps.css");
     expect(mapsCss).toContain("outline: 1px solid transparent;");

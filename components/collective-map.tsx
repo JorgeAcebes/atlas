@@ -52,7 +52,11 @@ import {
   MapZoomListener,
   safeCloseTooltip,
 } from "./maps/map-lifecycle";
-import { CollectiveVisitorsPanel, type SelectedCollectiveSummit } from "./maps/collective-visitors-panel";
+import {
+  CollectiveFullscreenCard,
+  CollectiveVisitorsPanel,
+  type SelectedCollectiveSummit,
+} from "./maps/collective-visitors-panel";
 import { ExperiencesToggleControl } from "./maps/experiences-toggle-control";
 import { useAuth } from "./auth-context";
 import { AuthDialog } from "@/components/auth-dialog";
@@ -701,12 +705,17 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   const [loading, setLoading] = useState(true);
 
   const [selectedSummit, setSelectedSummit] = useState<SelectedCollectiveSummit | null>(null);
+  const [expandedVisitors, setExpandedVisitors] = useState(false);
   const [searchedId, setSearchedId] = useState<string | null>(null);
   const [showExperiences, setShowExperiences] = useState(false);
   const [experienceMarkers, setExperienceMarkers] = useState<ResolvedCollectiveExperienceMarker[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const exitFullscreenRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    setExpandedVisitors(false);
+  }, [selectedSummit?.id]);
 
   useEffect(() => {
     if (isPeaks && isFullscreen) {
@@ -1419,13 +1428,26 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
           </span>
         </div>
 
-        {selectedSummit && (
-          <CollectiveVisitorsPanel
+        {selectedSummit && isFullscreen && !expandedVisitors ? (
+          <CollectiveFullscreenCard
             selectedSummit={selectedSummit}
             isPeaks={isPeaks}
             scope={scope}
+            onExpand={() => setExpandedVisitors(true)}
             onClose={() => setSelectedSummit(null)}
           />
+        ) : (
+          selectedSummit && (
+            <CollectiveVisitorsPanel
+              selectedSummit={selectedSummit}
+              isPeaks={isPeaks}
+              scope={scope}
+              onClose={() => {
+                setExpandedVisitors(false);
+                setSelectedSummit(null);
+              }}
+            />
+          )
         )}
       </div>
 
