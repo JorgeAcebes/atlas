@@ -28,7 +28,7 @@ import {
   WORLD_SOUTH_LAT,
   WORLD_TILE_BOUNDS,
   WORLD_WEST_LNG,
-  computeCoverMinZoom,
+  computeContainMinZoom,
 } from "@/lib/leaflet-bounds";
 import {
   EXPERIENCE_ICON_REVEAL_ZOOM,
@@ -67,7 +67,7 @@ function WorldVerticalBoundsGuard() {
 
       isSyncing = true;
       try {
-        const minZ = computeCoverMinZoom(W, H);
+        const minZ = computeContainMinZoom(W, H);
         if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
           map.setMinZoom(minZ);
         }
@@ -584,7 +584,7 @@ function WorldFullscreenControl({
           map.invalidateSize({ animate: false, pan: false });
           const { x: W, y: H } = map.getSize();
           if (W > 0 && H > 0) {
-            const minZ = computeCoverMinZoom(W, H);
+            const minZ = computeContainMinZoom(W, H);
             map.setMinZoom(minZ);
             if (refit) {
               const targetLat = W / H > 1 ? 22 : 12;
@@ -1285,7 +1285,7 @@ export const WorldMap = memo(function WorldMap({
       inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
       easeLinearity={inertiaOptions.easeLinearity}
       bounceAtZoomLimits={false}
-      minZoom={1}
+      minZoom={0}
       maxZoom={12}
       maxBounds={WORLD_MAX_BOUNDS}
       maxBoundsViscosity={1.0}
