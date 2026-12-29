@@ -1044,6 +1044,37 @@ describe("Project Critical Invariants (No Regressions)", () => {
       expect(rankingContent).toContain("fetchRanking(true)");
       expect(rankingContent).toContain("globalRankingCache");
     });
+
+    it("Invariant 11.40: Peak & Country list headers omit redundant slogans/titles and unify filters + search in .peak-list-controls", () => {
+      const trackerContent = readTrackerSources();
+      const cssContent = readAllStyles();
+
+      // Slogans and redundant header titles removed
+      expect(trackerContent).not.toContain("Ordenados alfabéticamente");
+      expect(trackerContent).not.toContain("Ordenadas por altitud");
+      expect(trackerContent).not.toContain("Agrupadas por categoría");
+      expect(trackerContent).not.toContain("Todos los países");
+      expect(trackerContent).not.toContain("Todas las cumbres");
+      expect(trackerContent).not.toContain("Todas tus experiencias");
+      expect(trackerContent).not.toContain("Todas sus experiencias");
+      expect(trackerContent).not.toContain("modeListEyebrow");
+      expect(trackerContent).not.toContain("modeListTitle");
+      expect(trackerContent).not.toContain("modeListSubtitle");
+
+      // Filters and search unified inside .peak-list-controls
+      expect(trackerContent).toMatch(
+        /<div className="peak-list-controls">[\s\S]*?<div[\s\S]*?className="list-filters"[\s\S]*?<div className="search-input-container">[\s\S]*?<\/div>[\s\S]*?<\/div>/
+      );
+
+      // Desktop right-aligned, mobile stacked with search on top
+      expect(cssContent).toContain(".peak-list-controls");
+      expect(cssContent).toContain("justify-content: space-between");
+      expect(cssContent).toContain("align-items: center");
+      expect(cssContent).toMatch(/\.peak-list-controls\s+\.search-input-container[\s\S]*?margin-top:\s*0/);
+      expect(cssContent).toMatch(/\.peak-list-controls\s+\.search-input-container[\s\S]*?margin-left:\s*auto/);
+      expect(cssContent).toMatch(/@media\s*\(max-width:\s*768px\)[\s\S]*?\.peak-list-controls\s*\{[\s\S]*?flex-direction:\s*column/);
+      expect(cssContent).toMatch(/@media\s*\(max-width:\s*768px\)[\s\S]*?\.peak-list-controls\s+\.search-input-container\s*\{[\s\S]*?order:\s*-1/);
+    });
   });
 });
 
