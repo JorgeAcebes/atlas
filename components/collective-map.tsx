@@ -7,7 +7,10 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { countries, resolveCountryFromFeature } from "@/data/countries";
 import { peakByCode } from "@/data/peaks";
-import { predefinedCategories } from "@/data/experiences";
+import {
+  resolveCollectiveExperienceMarkers,
+  type ResolvedCollectiveExperienceMarker,
+} from "@/lib/collective-experiences";
 import { isMobileOrTablet } from "@/lib/device-utils";
 import {
   createAdaptiveCanvasRenderer,
@@ -24,13 +27,14 @@ import {
 import {
   FitSpain,
   FitWorld,
+  WORLD_CENTER_LNG,
   WORLD_EAST_LNG,
   WORLD_MAX_BOUNDS,
   WORLD_NORTH_LAT,
   WORLD_SOUTH_LAT,
   WORLD_TILE_BOUNDS,
   WORLD_WEST_LNG,
-  computeCoverMinZoom,
+  computeContainMinZoom,
 } from "@/lib/leaflet-bounds";
 import { getCollectivePeakMarkerIcon, getExperienceIcon } from "@/lib/leaflet-icons";
 import { createTileRetryHandlers, MapZoomListener, safeCloseTooltip } from "./maps/map-lifecycle";
@@ -38,7 +42,7 @@ import { CollectiveVisitorsPanel, type SelectedCollectiveSummit } from "./maps/c
 import { ExperiencesToggleControl } from "./maps/experiences-toggle-control";
 import { useAuth } from "./auth-context";
 import { AuthDialog } from "@/components/auth-dialog";
-import { UserRoundCheck } from "lucide-react";
+import { Maximize2, Minimize2, UserRoundCheck } from "lucide-react";
 import { MapSearchControl, type SearchItem } from "./map-search";
 import { SweepOverlay } from "./sweep-overlay";
 import type { FeatureCollection } from "geojson";
@@ -72,7 +76,7 @@ function CollectiveWorldBoundsGuard() {
 
       isSyncing = true;
       try {
-        const minZ = computeCoverMinZoom(W, H);
+        const minZ = computeContainMinZoom(W, H);
         if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
           map.setMinZoom(minZ);
         }
@@ -160,6 +164,204 @@ function CollectiveWorldBoundsGuard() {
   return null;
 }
 
+function CollectiveFullscreenControl({
+  overlayRef,
+  isFullscreen,
+  onFullscreenChange,
+  exitRef,
+}: {
+  overlayRef: React.RefObject<HTMLDivElement | null>;
+  isFullscreen: boolean;
+  onFullscreenChange: (active: boolean) => void;
+  exitRef: React.MutableRefObject<(() => void) | null>;
+}) {
+  const map = useMap();
+  const controlRef = useRef<HTMLDivElement>(null);
+  const resizeRafRef = useRef<number | null>(null);
+  const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPendingResize = useCallback(() => {
+    if (resizeRafRef.current !== null) {
+      cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = null;
+    }
+    if (resizeTimerRef.current !== null) {
+      clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = null;
+    }
+  }, []);
+
+  const syncMapSize = useCallback(
+    (refit = false) => {
+      cancelPendingResize();
+      const apply = () => {
+        try {
+          map.invalidateSize({ animate: false, pan: false });
+          const { x: W, y: H } = map.getSize();
+          if (W > 0 && H > 0) {
+            const minZ = computeContainMinZoom(W, H);
+            map.setMinZoom(minZ);
+            if (refit) {
+              const targetLat = W / H > 1 ? 16 : 12;
+              map.setView([targetLat, WORLD_CENTER_LNG], minZ, { animate: false });
+            } else if (map.getZoom() < minZ - 1e-4) {
+              map.setView(map.getCenter(), minZ, { animate: false });
+            }
+            map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+          }
+        } catch {
+          /* ignore */
+        }
+      };
+      resizeRafRef.current = requestAnimationFrame(() => {
+        resizeRafRef.current = null;
+        apply();
+        resizeTimerRef.current = setTimeout(() => {
+          resizeTimerRef.current = null;
+          apply();
+        }, 120);
+      });
+    },
+    [map, cancelPendingResize]
+  );
+
+  const exitFullscreen = useCallback(() => {
+    onFullscreenChange(false);
+    try {
+      const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+      orientation?.unlock?.();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+    syncMapSize(false);
+  }, [onFullscreenChange, syncMapSize]);
+
+  useEffect(() => {
+    exitRef.current = exitFullscreen;
+    return () => {
+      exitRef.current = null;
+    };
+  }, [exitRef, exitFullscreen]);
+
+  const enterFullscreen = useCallback(() => {
+    const container = overlayRef.current;
+    onFullscreenChange(true);
+    if (container && typeof container.requestFullscreen === "function") {
+      void container
+        .requestFullscreen()
+        .then(() => {
+          try {
+            const orientation = screen.orientation as unknown as {
+              lock?: (mode: string) => Promise<void>;
+            } | undefined;
+            if (orientation && typeof orientation.lock === "function") {
+              void orientation.lock("landscape").catch(() => {});
+            }
+          } catch {
+            /* ignore */
+          }
+        })
+        .catch(() => {
+          /* Fallback CSS fullscreen remains active */
+        });
+    } else {
+      try {
+        const orientation = screen.orientation as unknown as {
+          lock?: (mode: string) => Promise<void>;
+        } | undefined;
+        if (orientation && typeof orientation.lock === "function") {
+          void orientation.lock("landscape").catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    syncMapSize(true);
+  }, [overlayRef, onFullscreenChange, syncMapSize]);
+
+  const toggleFullscreen = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isFullscreen) {
+        exitFullscreen();
+      } else {
+        enterFullscreen();
+      }
+    },
+    [isFullscreen, enterFullscreen, exitFullscreen]
+  );
+
+  useEffect(() => {
+    const el = controlRef.current;
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && isFullscreen) {
+        onFullscreenChange(false);
+        try {
+          const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+          orientation?.unlock?.();
+        } catch {
+          /* ignore */
+        }
+        syncMapSize(false);
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    };
+  }, [isFullscreen, onFullscreenChange, syncMapSize]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingResize();
+      try {
+        const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+        orientation?.unlock?.();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [cancelPendingResize]);
+
+  return (
+    <div ref={controlRef} className="map-fullscreen-control">
+      <button
+        type="button"
+        className="map-fullscreen-btn"
+        onClick={toggleFullscreen}
+        title={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-label={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-pressed={isFullscreen}
+      >
+        {isFullscreen ? <Minimize2 size={17} strokeWidth={2.2} /> : <Maximize2 size={17} strokeWidth={2.2} />}
+      </button>
+    </div>
+  );
+}
+
 function CollectiveMarkers({
   isPeaks,
   showExperiences,
@@ -173,7 +375,7 @@ function CollectiveMarkers({
   isPeaks: boolean;
   showExperiences: boolean;
   collectiveData: Map<string, CollectiveSummitData>;
-  experienceMarkers: any[];
+  experienceMarkers: ResolvedCollectiveExperienceMarker[];
   uniquePeaks: { id: string; name: string; provinces: string[]; coordinates: [number, number]; altitude: number }[];
   pointOnlyCountries: typeof countries;
   getCountryStyle: (summitId: string) => { color: string; weight: number; fillColor: string; fillOpacity: number };
@@ -290,11 +492,8 @@ function CollectiveMarkers({
       })}
 
       {visibleExperiences.map((marker) => {
-        const cat = predefinedCategories.find((c) => c.experiences.some((e) => e.id === marker.experience_id));
-        const iconName = cat?.iconName || "star";
-        const exp = cat?.experiences.find((e) => e.id === marker.experience_id);
-        const subItem = exp?.subItems?.find((s) => s.id === marker.sub_item_id);
-        const expName = subItem?.name || exp?.name || marker.location_name || "Experiencia";
+        const iconName = marker.resolvedIconName || "star";
+        const expName = marker.resolvedName || marker.location_name || "Experiencia";
 
         return (
           <Marker
@@ -315,8 +514,8 @@ function CollectiveMarkers({
                   visitors: [
                     {
                       id: marker.user_id,
-                      username: marker.profiles?.username,
-                      avatar: marker.profiles?.avatar_url,
+                      username: marker.profiles?.username || "",
+                      avatar: marker.profiles?.avatar_url || "",
                     },
                   ],
                   isExperience: true,
@@ -366,7 +565,16 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   const [selectedSummit, setSelectedSummit] = useState<SelectedCollectiveSummit | null>(null);
   const [searchedId, setSearchedId] = useState<string | null>(null);
   const [showExperiences, setShowExperiences] = useState(false);
-  const [experienceMarkers, setExperienceMarkers] = useState<any[]>([]);
+  const [experienceMarkers, setExperienceMarkers] = useState<ResolvedCollectiveExperienceMarker[]>([]);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const exitFullscreenRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (isPeaks && isFullscreen) {
+      setIsFullscreen(false);
+    }
+  }, [isPeaks, isFullscreen]);
 
   const layerRefs = useRef(new Map<string, L.Path>());
   const searchTimeoutRef = useRef<NodeJS.Timeout>(null);
@@ -481,24 +689,43 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
           }
         }
 
-        const { data: profilesData, error: profilesError } = await profilesQuery;
-        if (profilesError) {
-          console.error("Error fetching profiles:", profilesError);
+        const [profilesRes, hiddenRes, customExpRes, customCatRes] = await Promise.all([
+          profilesQuery,
+          supabase
+            .from("hidden_items")
+            .select("user_id, item_id, item_type")
+            .in("user_id", userIds),
+          supabase
+            .from("custom_experiences")
+            .select("id, user_id, name, category_id, static_category_id, icon_name, sub_items")
+            .in("user_id", userIds),
+          supabase
+            .from("custom_experience_categories")
+            .select("id, user_id, icon_name")
+            .in("user_id", userIds),
+        ]);
+
+        if (profilesRes.error) {
+          console.error("Error fetching profiles:", profilesRes.error);
           return;
         }
 
         const profilesMap = new Map();
-        if (profilesData) {
-          for (const p of profilesData) {
+        if (profilesRes.data) {
+          for (const p of profilesRes.data) {
             if (!p.is_test) {
               profilesMap.set(p.id, p);
             }
           }
         }
 
-        const markers = data
-          .filter((d) => profilesMap.has(d.user_id))
-          .map((d) => ({ ...d, profiles: profilesMap.get(d.user_id) }));
+        const markers = resolveCollectiveExperienceMarkers({
+          records: data,
+          profilesMap,
+          hiddenItems: hiddenRes.data || [],
+          customExperiences: customExpRes.data || [],
+          customCategories: customCatRes.data || [],
+        });
         setExperienceMarkers(markers);
       } else {
         setExperienceMarkers([]);
@@ -515,11 +742,15 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         setSelectedSummit(null);
         return;
       }
+      if (isFullscreen) {
+        exitFullscreenRef.current?.();
+        return;
+      }
       onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [authOpen, selectedSummit, onClose]);
+  }, [authOpen, selectedSummit, isFullscreen, onClose]);
 
   const getVisitorCount = useCallback(
     (summitId: string) => {
@@ -895,7 +1126,12 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
         }`;
 
   return (
-    <div className={`collective-map-overlay ${isPeaks ? "mode-peaks" : "mode-countries"}`}>
+    <div
+      ref={overlayRef}
+      className={`collective-map-overlay ${isPeaks ? "mode-peaks" : "mode-countries"}${
+        isFullscreen ? " collective-map-overlay--fullscreen" : ""
+      }`}
+    >
       <div className="collective-map-header">
         <div className="collective-map-header-left">
           <h2>Mapa Colectivo</h2>
@@ -949,12 +1185,20 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             inertiaMaxSpeed={inertiaOptions.inertiaMaxSpeed}
             easeLinearity={inertiaOptions.easeLinearity}
             bounceAtZoomLimits={false}
-            minZoom={isPeaks ? 5 : 1}
+            minZoom={isPeaks ? 5 : 0}
             maxZoom={isPeaks ? 10 : 12}
             maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : WORLD_MAX_BOUNDS}
             maxBoundsViscosity={isPeaks ? 0.5 : 1.0}
           >
             {!isPeaks && <CollectiveWorldBoundsGuard />}
+            {!isPeaks && (
+              <CollectiveFullscreenControl
+                overlayRef={overlayRef}
+                isFullscreen={isFullscreen}
+                onFullscreenChange={setIsFullscreen}
+                exitRef={exitFullscreenRef}
+              />
+            )}
             <MapZoomListener onInteractionStart={clearHoverState} />
             <SweepOverlay searchedId={searchedId} layerRefs={layerRefs} />
             {isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} />}

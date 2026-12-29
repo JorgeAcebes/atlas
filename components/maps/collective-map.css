@@ -360,6 +360,34 @@
   border-radius: 50%;
 }
 
+.collective-map-overlay--fullscreen .collective-map-header,
+.collective-map-overlay:fullscreen .collective-map-header {
+  display: none;
+}
+
+.collective-map-overlay--fullscreen .collective-map-legend,
+.collective-map-overlay:fullscreen .collective-map-legend {
+  bottom: 12px;
+  left: 12px;
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  gap: 4px;
+}
+
+@media (max-height: 540px) {
+  .collective-map-overlay--fullscreen .collective-visitors-panel,
+  .collective-map-overlay:fullscreen .collective-visitors-panel {
+    top: auto;
+    bottom: 12px;
+    right: 12px;
+    left: auto;
+    width: 280px;
+    max-height: calc(100% - 24px);
+    border-radius: 14px;
+    animation: panelSlideIn 0.25s ease;
+  }
+}
+
 /* Responsive */
 @media (max-width: 760px) {
   .collective-map-header {
