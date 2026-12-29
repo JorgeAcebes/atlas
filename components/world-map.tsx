@@ -21,10 +21,13 @@ import {
 import { fetchWorldGeo, getCachedWorldGeo, getLargestPolygonBounds } from "@/lib/geo-loader";
 import {
   FitWorld,
+  WORLD_CENTER_LNG,
+  WORLD_EAST_LNG,
   WORLD_MAX_BOUNDS,
   WORLD_NORTH_LAT,
   WORLD_SOUTH_LAT,
   WORLD_TILE_BOUNDS,
+  WORLD_WEST_LNG,
   computeCoverMinZoom,
 } from "@/lib/leaflet-bounds";
 import {
@@ -44,7 +47,8 @@ import {
 import { MapSearchControl, type SearchItem } from "./map-search";
 import { LocationSearch } from "./location-search";
 import { SweepOverlay } from "./sweep-overlay";
-import { Search, X } from "lucide-react";
+import { Maximize2, Minimize2, Search, X } from "lucide-react";
+import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
 
 if (typeof window !== "undefined") {
   fetchWorldGeo().catch(() => {});
@@ -96,7 +100,8 @@ function WorldVerticalBoundsGuard() {
       const z = map.getZoom();
       const southY = map.project([WORLD_SOUTH_LAT, 0], z).y;
       const northY = map.project([WORLD_NORTH_LAT, 0], z).y;
-      const worldWidth = map.project([0, 180], z).x - map.project([0, -180], z).x;
+      const worldWidth =
+        map.project([0, WORLD_EAST_LNG], z).x - map.project([0, WORLD_WEST_LNG], z).x;
 
       const southContainerY = map.latLngToContainerPoint([WORLD_SOUTH_LAT, 0]).y;
       const northContainerY = map.latLngToContainerPoint([WORLD_NORTH_LAT, 0]).y;
@@ -105,8 +110,8 @@ function WorldVerticalBoundsGuard() {
       limit.min.y = Math.max(limit.min.y, strictMinY);
       limit.max.y = Math.min(limit.max.y, strictMaxY);
 
-      const westContainerX = map.latLngToContainerPoint([0, -180]).x;
-      const eastContainerX = map.latLngToContainerPoint([0, 180]).x;
+      const westContainerX = map.latLngToContainerPoint([0, WORLD_WEST_LNG]).x;
+      const eastContainerX = map.latLngToContainerPoint([0, WORLD_EAST_LNG]).x;
       const strictMinX = Math.min(0, W - eastContainerX);
       const strictMaxX = Math.max(0, -westContainerX);
       limit.min.x = Math.max(limit.min.x, strictMinX);
@@ -170,6 +175,7 @@ type Props = {
   panelOpen?: boolean;
   hasCompareButton?: boolean;
   isActive?: boolean;
+  isReadOnly?: boolean;
 };
 
 function ExperienceMapClickListener({
@@ -542,13 +548,254 @@ function ExperienceMarkersLayer({
   );
 }
 
+function WorldFullscreenControl({
+  hidden,
+  isFullscreen,
+  onFullscreenChange,
+  exitRef,
+}: {
+  hidden?: boolean;
+  isFullscreen: boolean;
+  onFullscreenChange: (active: boolean) => void;
+  exitRef: React.MutableRefObject<(() => void) | null>;
+}) {
+  const map = useMap();
+  const controlRef = useRef<HTMLDivElement>(null);
+  const lockedScrollRef = useRef(false);
+  const resizeRafRef = useRef<number | null>(null);
+  const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPendingResize = useCallback(() => {
+    if (resizeRafRef.current !== null) {
+      cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = null;
+    }
+    if (resizeTimerRef.current !== null) {
+      clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = null;
+    }
+  }, []);
+
+  const syncMapSize = useCallback(
+    (refit = false) => {
+      cancelPendingResize();
+      const apply = () => {
+        try {
+          map.invalidateSize({ animate: false, pan: false });
+          const { x: W, y: H } = map.getSize();
+          if (W > 0 && H > 0) {
+            const minZ = computeCoverMinZoom(W, H);
+            map.setMinZoom(minZ);
+            if (refit) {
+              const targetLat = W / H > 1 ? 22 : 12;
+              map.setView([targetLat, WORLD_CENTER_LNG], minZ, { animate: false });
+            } else if (map.getZoom() < minZ - 1e-4) {
+              map.setView(map.getCenter(), minZ, { animate: false });
+            }
+            map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
+          }
+        } catch {
+          /* ignore */
+        }
+      };
+      resizeRafRef.current = requestAnimationFrame(() => {
+        resizeRafRef.current = null;
+        apply();
+        resizeTimerRef.current = setTimeout(() => {
+          resizeTimerRef.current = null;
+          apply();
+        }, 120);
+      });
+    },
+    [map, cancelPendingResize]
+  );
+
+  const applyFullscreenClass = useCallback(
+    (active: boolean) => {
+      const container = map.getContainer();
+      if (!container) return;
+      container.classList.toggle("map-world--fullscreen", active);
+      if (typeof document !== "undefined" && document.body) {
+        document.body.classList.toggle("world-map-fullscreen", active);
+      }
+    },
+    [map]
+  );
+
+  const exitFullscreen = useCallback(() => {
+    onFullscreenChange(false);
+    applyFullscreenClass(false);
+    if (lockedScrollRef.current) {
+      unlockScroll();
+      lockedScrollRef.current = false;
+    }
+    try {
+      const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+      orientation?.unlock?.();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+    syncMapSize(false);
+  }, [onFullscreenChange, applyFullscreenClass, syncMapSize]);
+
+  useEffect(() => {
+    exitRef.current = exitFullscreen;
+    return () => {
+      exitRef.current = null;
+    };
+  }, [exitRef, exitFullscreen]);
+
+  const enterFullscreen = useCallback(() => {
+    const container = map.getContainer();
+    onFullscreenChange(true);
+    applyFullscreenClass(true);
+    if (!lockedScrollRef.current) {
+      lockScroll();
+      lockedScrollRef.current = true;
+    }
+    if (container && typeof container.requestFullscreen === "function") {
+      void container
+        .requestFullscreen()
+        .then(() => {
+          try {
+            const orientation = screen.orientation as unknown as {
+              lock?: (mode: string) => Promise<void>;
+            } | undefined;
+            if (orientation && typeof orientation.lock === "function") {
+              void orientation.lock("landscape").catch(() => {});
+            }
+          } catch {
+            /* ignore */
+          }
+        })
+        .catch(() => {
+          /* Fallback CSS fullscreen remains active */
+        });
+    } else {
+      try {
+        const orientation = screen.orientation as unknown as {
+          lock?: (mode: string) => Promise<void>;
+        } | undefined;
+        if (orientation && typeof orientation.lock === "function") {
+          void orientation.lock("landscape").catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    syncMapSize(true);
+  }, [map, onFullscreenChange, applyFullscreenClass, syncMapSize]);
+
+  const toggleFullscreen = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isFullscreen) {
+        exitFullscreen();
+      } else {
+        enterFullscreen();
+      }
+    },
+    [isFullscreen, enterFullscreen, exitFullscreen]
+  );
+
+  useEffect(() => {
+    const el = controlRef.current;
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+    }
+  }, [hidden]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && isFullscreen) {
+        onFullscreenChange(false);
+        applyFullscreenClass(false);
+        if (lockedScrollRef.current) {
+          unlockScroll();
+          lockedScrollRef.current = false;
+        }
+        try {
+          const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+          orientation?.unlock?.();
+        } catch {
+          /* ignore */
+        }
+        syncMapSize(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isFullscreen) {
+        exitFullscreen();
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen, onFullscreenChange, applyFullscreenClass, exitFullscreen, syncMapSize]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingResize();
+      applyFullscreenClass(false);
+      if (lockedScrollRef.current) {
+        unlockScroll();
+        lockedScrollRef.current = false;
+      }
+      try {
+        const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
+        orientation?.unlock?.();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [cancelPendingResize, applyFullscreenClass]);
+
+  if (hidden && !isFullscreen) return null;
+
+  return (
+    <div ref={controlRef} className="map-fullscreen-control">
+      <button
+        type="button"
+        className="map-fullscreen-btn"
+        onClick={toggleFullscreen}
+        title={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-label={isFullscreen ? "Salir de pantalla completa" : "Ver mapa en pantalla completa"}
+        aria-pressed={isFullscreen}
+      >
+        {isFullscreen ? <Minimize2 size={17} strokeWidth={2.2} /> : <Maximize2 size={17} strokeWidth={2.2} />}
+      </button>
+    </div>
+  );
+}
+
 const countriesWithCoords = countries.filter((c) => c.coordinates);
 
 export const WorldMap = memo(function WorldMap({
   completed,
   wishlist,
   onInformation,
-  onComplete: _onComplete,
+  onComplete,
   diffMode,
   diffOnlyViewer,
   diffOnlyTarget,
@@ -564,8 +811,80 @@ export const WorldMap = memo(function WorldMap({
   panelOpen,
   hasCompareButton,
   isActive = true,
+  isReadOnly = false,
 }: Props) {
-  void _onComplete;
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsSelectedCountry, setFsSelectedCountry] = useState<Country | null>(null);
+  const [fsSelectedExperience, setFsSelectedExperience] = useState<any | null>(null);
+  const exitFullscreenRef = useRef<(() => void) | null>(null);
+  const isFullscreenRef = useRef(isFullscreen);
+  isFullscreenRef.current = isFullscreen;
+  const experiencesModeRef = useRef(experiencesMode);
+  experiencesModeRef.current = experiencesMode;
+  const fsCardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      setFsSelectedCountry(null);
+      setFsSelectedExperience(null);
+    } else if (experiencesMode) {
+      setFsSelectedCountry(null);
+    }
+  }, [isFullscreen, experiencesMode]);
+
+  useEffect(() => {
+    const el = fsCardRef.current;
+    if (el) {
+      L.DomEvent.disableClickPropagation(el);
+      L.DomEvent.disableScrollPropagation(el);
+    }
+  }, [fsSelectedCountry, fsSelectedExperience]);
+
+  const handleCountrySelect = useCallback((country: Country) => {
+    if (isFullscreenRef.current) {
+      if (experiencesModeRef.current) return;
+      setFsSelectedExperience(null);
+      setFsSelectedCountry(country);
+    } else {
+      onInformationRef.current(country);
+    }
+  }, []);
+
+  const handleExperienceSelect = useCallback(
+    (record: any) => {
+      if (isFullscreenRef.current) {
+        setFsSelectedCountry(null);
+        setFsSelectedExperience(record);
+      } else {
+        onExperienceClick?.(record);
+      }
+    },
+    [onExperienceClick]
+  );
+
+  const handleFullscreenExperienceDetails = useCallback(() => {
+    if (!fsSelectedExperience) return;
+    const record = fsSelectedExperience;
+    setFsSelectedExperience(null);
+    exitFullscreenRef.current?.();
+    onExperienceClick?.(record);
+  }, [fsSelectedExperience, onExperienceClick]);
+
+  const handleFullscreenVisited = useCallback(() => {
+    if (!fsSelectedCountry) return;
+    const country = fsSelectedCountry;
+    setFsSelectedCountry(null);
+    exitFullscreenRef.current?.();
+    onComplete(country);
+  }, [fsSelectedCountry, onComplete]);
+
+  const handleFullscreenDetails = useCallback(() => {
+    if (!fsSelectedCountry) return;
+    const country = fsSelectedCountry;
+    setFsSelectedCountry(null);
+    exitFullscreenRef.current?.();
+    onInformation(country);
+  }, [fsSelectedCountry, onInformation]);
   const canvasRenderer = useMemo(() => createAdaptiveCanvasRenderer("world"), []);
   const keepBuffer = useMemo(() => getAdaptiveKeepBuffer(), []);
   const inertiaOptions = useMemo(() => getAdaptiveInertiaOptions(), []);
@@ -841,7 +1160,13 @@ export const WorldMap = memo(function WorldMap({
         hoverHighlightRef.current?.clearLayers();
         if (selectingLocationRef.current) return;
         safeCloseTooltip(pathLayer);
-        onInformationRef.current(country);
+        if (isFullscreenRef.current) {
+          if (experiencesModeRef.current) return;
+          setFsSelectedExperience(null);
+          setFsSelectedCountry(country);
+        } else {
+          onInformationRef.current(country);
+        }
       });
 
       const isTouchOnly =
@@ -860,6 +1185,9 @@ export const WorldMap = memo(function WorldMap({
       pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("mouseover", (e: L.LeafletMouseEvent) => {
+        if (isFullscreenRef.current && experiencesModeRef.current) {
+          return;
+        }
         const map = (pathLayer as any)._map;
         if (!map || map._isWheeling || map._animatingZoom || (map.dragging && map.dragging.moving())) {
           return;
@@ -887,6 +1215,9 @@ export const WorldMap = memo(function WorldMap({
         const latlng = e.latlng;
         hoverTimeoutRef.current = setTimeout(() => {
           hoverTimeoutRef.current = null;
+          if (isFullscreenRef.current && experiencesModeRef.current) {
+            return;
+          }
           const currentMap = (pathLayer as any)._map;
           if (!currentMap || currentMap._isWheeling || currentMap._animatingZoom || (currentMap.dragging && currentMap.dragging.moving())) {
             return;
@@ -940,6 +1271,7 @@ export const WorldMap = memo(function WorldMap({
       className="map map-world"
       center={[20, 0]}
       zoom={2}
+      zoomControl={false}
       renderer={canvasRenderer}
       preferCanvas={true}
       scrollWheelZoom={true}
@@ -971,8 +1303,118 @@ export const WorldMap = memo(function WorldMap({
       <HoverHighlightBridge highlightLayerRef={hoverHighlightRef} />
       <ExperienceMapClickListener onMapClick={onMapClick} selectingLocation={selectingLocation} />
       <SweepOverlay searchedId={searchedId} layerRefs={layerRefs} />
+      <WorldFullscreenControl
+        hidden={Boolean(selectingLocation)}
+        isFullscreen={isFullscreen}
+        onFullscreenChange={setIsFullscreen}
+        exitRef={exitFullscreenRef}
+      />
 
-      {experiencesMode && onAddExperience && !selectingLocation && (
+      {isFullscreen && fsSelectedCountry && (() => {
+        const isDone = completed.has(fsSelectedCountry.id);
+        const isWish = wishlist.has(fsSelectedCountry.id);
+        const statusLabel = isDone ? "Visitado" : isWish ? "Quiero ir" : "Pendiente";
+        const statusColor = isDone ? "#7b52ab" : isWish ? "#d2a54b" : "#9b8ab8";
+        return (
+          <div
+            ref={fsCardRef}
+            className="map-fullscreen-country-card"
+            role="dialog"
+            aria-label={fsSelectedCountry.name}
+          >
+            <div className="map-fullscreen-country-info">
+              <span
+                className="map-fullscreen-country-dot"
+                style={{ backgroundColor: statusColor }}
+                aria-hidden="true"
+              />
+              <div className="map-fullscreen-country-text">
+                <div className="map-fullscreen-country-name">{fsSelectedCountry.name}</div>
+                <div className="map-fullscreen-country-meta">
+                  {fsSelectedCountry.capital ? `${fsSelectedCountry.capital} · ` : ""}
+                  {statusLabel}
+                </div>
+              </div>
+            </div>
+            <div className="map-fullscreen-country-actions">
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  className="map-fullscreen-action-btn map-fullscreen-action-btn--primary"
+                  onClick={handleFullscreenVisited}
+                >
+                  {isDone ? "Añadir fecha" : "Visitado"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="map-fullscreen-action-btn map-fullscreen-action-btn--secondary"
+                onClick={handleFullscreenDetails}
+              >
+                Ver ficha
+              </button>
+              <button
+                type="button"
+                className="map-fullscreen-card-close"
+                onClick={() => setFsSelectedCountry(null)}
+                aria-label="Cerrar"
+                title="Cerrar"
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {isFullscreen && fsSelectedExperience && (() => {
+        const expTitle =
+          fsSelectedExperience.experience_title ||
+          fsSelectedExperience.location_name ||
+          "Experiencia";
+        const expMeta = fsSelectedExperience.experience_title
+          ? fsSelectedExperience.location_name || "Experiencia registrada"
+          : "Experiencia registrada";
+        return (
+          <div
+            ref={fsCardRef}
+            className="map-fullscreen-country-card map-fullscreen-country-card--experience"
+            role="dialog"
+            aria-label={expTitle}
+          >
+            <div className="map-fullscreen-country-info">
+              <span
+                className="map-fullscreen-country-dot map-fullscreen-country-dot--experience"
+                aria-hidden="true"
+              />
+              <div className="map-fullscreen-country-text">
+                <div className="map-fullscreen-country-name">{expTitle}</div>
+                <div className="map-fullscreen-country-meta">{expMeta}</div>
+              </div>
+            </div>
+            <div className="map-fullscreen-country-actions">
+              <button
+                type="button"
+                className="map-fullscreen-action-btn map-fullscreen-action-btn--exp-primary"
+                onClick={handleFullscreenExperienceDetails}
+              >
+                Ver ficha
+              </button>
+              <button
+                type="button"
+                className="map-fullscreen-card-close"
+                onClick={() => setFsSelectedExperience(null)}
+                aria-label="Cerrar"
+                title="Cerrar"
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {experiencesMode && onAddExperience && !selectingLocation && !isFullscreen && (
         <div
           className="leaflet-control"
           style={{
@@ -1097,7 +1539,7 @@ export const WorldMap = memo(function WorldMap({
         </div>
       )}
 
-      {!selectingLocation && (
+      {!selectingLocation && !isFullscreen && (
         <MapSearchControl
           items={searchItems}
           onSelect={handleSearchSelect}
@@ -1136,7 +1578,7 @@ export const WorldMap = memo(function WorldMap({
         completed={completed}
         wishlist={wishlist}
         selectingLocation={selectingLocation}
-        onInformation={onInformation}
+        onInformation={handleCountrySelect}
       />
 
       {experiencesMode && experienceRecords && experienceRecords.length > 0 && (
@@ -1144,7 +1586,7 @@ export const WorldMap = memo(function WorldMap({
           experienceRecords={experienceRecords}
           experiencesMode={experiencesMode}
           selectingLocation={selectingLocation}
-          onExperienceClick={onExperienceClick}
+          onExperienceClick={handleExperienceSelect}
         />
       )}
     </MapContainer>

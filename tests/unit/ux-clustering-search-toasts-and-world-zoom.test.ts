@@ -233,9 +233,9 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
   });
 
   describe("7. Full-world zoom-out bounds & mobile height cap", () => {
-    it("lib/leaflet-bounds.ts exports mapamundi WORLD_MAX_BOUNDS (-66..83), WORLD_TILE_BOUNDS, and computeCoverMinZoom", () => {
+    it("lib/leaflet-bounds.ts exports mapamundi WORLD_MAX_BOUNDS (-72..83), WORLD_TILE_BOUNDS, and computeCoverMinZoom", () => {
       const bounds = readFile("lib/leaflet-bounds.ts");
-      expect(bounds).toContain("export const WORLD_SOUTH_LAT = -66;");
+      expect(bounds).toContain("export const WORLD_SOUTH_LAT = -72;");
       expect(bounds).toContain("export const WORLD_NORTH_LAT = 83;");
       expect(bounds).toContain("export const WORLD_MAX_BOUNDS");
       expect(bounds).toContain("export const WORLD_TILE_BOUNDS");
@@ -267,10 +267,10 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
       expect(collective).toContain("minZoom={isPeaks ? 4 : 0}");
     });
 
-    it("styles/maps.css sets mobile .map.map-world height to classic mapamundi aspect ratio (0.70)", () => {
+    it("styles/maps.css sets mobile .map.map-world height to show Greenland and part of Antarctica (0.80)", () => {
       const mapsCss = readFile("styles/maps.css");
       expect(mapsCss).toMatch(
-        /\.map\.map-world\s*\{[^}]*height:\s*min\(340px,\s*calc\(\(100vw\s*-\s*32px\)\s*\*\s*0\.70\)\);/
+        /\.map\.map-world\s*\{[^}]*height:\s*min\(400px,\s*calc\(\(100vw\s*-\s*32px\)\s*\*\s*0\.80\)\);/
       );
     });
   });
