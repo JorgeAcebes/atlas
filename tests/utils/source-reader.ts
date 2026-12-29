@@ -162,6 +162,7 @@ export function readMapSources(): string {
       "lib/geo-loader.ts",
       "lib/leaflet-bounds.ts",
       "lib/leaflet-icons.ts",
+      "lib/collective-experiences.ts",
     ]),
     readDirRecursive("components/maps", [".ts", ".tsx"]),
   ]

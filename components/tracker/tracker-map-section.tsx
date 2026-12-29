@@ -49,7 +49,7 @@ interface TrackerMapSectionProps {
   diffItemBoth: Set<string>;
   activeSelected: SelectedItem | null;
   experienceRecords: ExperienceRecord[];
-  dynamicCategories: Array<{ iconName: string; experiences: Array<{ id: string }> }>;
+  dynamicCategories: Array<{ iconName: string; experiences: Array<{ id: string; title?: string; name?: string }> }>;
   selectingLocationForExp: string | null;
   onOpenPeakInformation: (peak: any) => void;
   onOpenPeakRecord: (peak: any) => void;
@@ -99,15 +99,17 @@ export function TrackerMapSection({
   onExperienceClick,
   onOpenExpSelector,
 }: TrackerMapSectionProps) {
-  // Build O(1) lookup map so mappedExperienceRecords only recomputes when records or categories actually change
-  const iconNameByExpId = useMemo(() => {
-    const map = new Map<string, string>();
+  // Build O(1) lookup maps so mappedExperienceRecords only recomputes when records or categories actually change
+  const { iconNameByExpId, titleByExpId } = useMemo(() => {
+    const icons = new Map<string, string>();
+    const titles = new Map<string, string | undefined>();
     for (const cat of dynamicCategories) {
       for (const exp of cat.experiences) {
-        map.set(exp.id, cat.iconName || "telescope");
+        icons.set(exp.id, cat.iconName || "telescope");
+        titles.set(exp.id, exp.title || exp.name);
       }
     }
-    return map;
+    return { iconNameByExpId: icons, titleByExpId: titles };
   }, [dynamicCategories]);
 
   const mappedExperienceRecords = useMemo(() => {
@@ -117,8 +119,9 @@ export function TrackerMapSection({
       .map((r) => ({
         ...r,
         icon_name: iconNameByExpId.get(r.experience_id) || "telescope",
+        experience_title: titleByExpId.get(r.experience_id),
       }));
-  }, [experiencesMode, experienceRecords, iconNameByExpId]);
+  }, [experiencesMode, experienceRecords, iconNameByExpId, titleByExpId]);
 
   const addExperienceHandler =
     !isReadOnly && !selectingLocationForExp ? onOpenExpSelector : undefined;
@@ -275,6 +278,7 @@ export function TrackerMapSection({
             panelOpen={!!activeSelected}
             hasCompareButton={Boolean(isReadOnly && session)}
             isActive={isActive}
+            isReadOnly={isReadOnly}
           />
         )}
       </div>

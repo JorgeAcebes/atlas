@@ -792,7 +792,7 @@ describe("Project Critical Invariants (No Regressions)", () => {
       expect(rankingContent).toContain('((mode === "countries" && enableCountries) || (mode === "peaks" && enablePeaks))');
       expect(rankingContent).toContain("mode={mode}");
       expect(collectiveContent).toContain('mode?: "countries" | "peaks"');
-      expect(collectiveContent).toContain("isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} />");
+      expect(collectiveContent).toContain("isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} useCoverMinZoom />");
       expect(collectiveContent).toContain('placeholder={isPeaks ? "Buscar pico o provincia..." : "Buscar país..."}');
       expect(collectiveContent).toContain('3+{" "}');
       expect(collectiveContent).toContain('{isPeaks ? "escaladores" : "visitantes"}');

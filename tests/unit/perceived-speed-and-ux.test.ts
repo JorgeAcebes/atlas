@@ -168,7 +168,7 @@ describe("Fluidez de mapas, hover SVG aislado, zoom mundial y TopoJSON", () => {
     expect(spain).toContain("<HoverHighlightBridge");
     expect(world).toContain("WORLD_MAX_BOUNDS");
     expect(world).toContain("WORLD_TILE_BOUNDS");
-    expect(bounds).toContain("const WORLD_SOUTH_LAT = -66;");
+    expect(bounds).toContain("const WORLD_SOUTH_LAT = -72;");
     expect(bounds).toContain("Math.floor(rawFittedZoom) + 1");
   });
 
@@ -212,14 +212,14 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
   });
 
-  it("WorldMap aplica coverMinZoom dinámico, zoomSnap={0}, worldCopyJump={false} y bounds={WORLD_TILE_BOUNDS}", () => {
+  it("WorldMap aplica containMinZoom dinámico, zoomSnap={0}, worldCopyJump={false} y bounds={WORLD_TILE_BOUNDS}", () => {
     const world = readFile("components/world-map.tsx");
     const collective = readFile("components/collective-map.tsx");
     const bounds = readFile("lib/leaflet-bounds.ts");
     const mapsCss = readFile("styles/maps.css");
 
     expect(world).toContain('className="map map-world"');
-    expect(world).toContain("computeCoverMinZoom");
+    expect(world).toContain("computeContainMinZoom");
     expect(world).toContain("zoomSnap={0}");
     expect(world).toContain("zoomDelta={0.5}");
     expect(world).toContain("worldCopyJump={false}");
@@ -229,16 +229,17 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     expect(world).toContain("bounds={WORLD_TILE_BOUNDS}");
     expect(world).toContain("maxBounds={WORLD_MAX_BOUNDS}");
     expect(world).toContain("maxBoundsViscosity={1.0}");
-    expect(collective).toContain("minZoom={isPeaks ? 5 : 1}");
+    expect(collective).toContain("minZoom={isPeaks ? 5 : 0}");
     expect(collective).toContain("minZoom={isPeaks ? 4 : 0}");
     expect(collective).toContain("noWrap={!isPeaks}");
     expect(collective).toContain("WORLD_MAX_BOUNDS");
     expect(collective).toContain("CollectiveWorldBoundsGuard");
     expect(collective).toContain("maxBoundsViscosity={isPeaks ? 0.5 : 1.0}");
     expect(bounds).toContain("aspectRatio > 1");
+    expect(bounds).toContain("computeContainMinZoom");
     expect(bounds).toContain("computeCoverMinZoom");
     expect(bounds).toContain("computeRawFitZoom");
-    expect(bounds).toContain("coverMinZoom");
+    expect(bounds).toContain("computeContainMinZoom");
     expect(mapsCss).toContain("background: #aad3df;");
     expect(mapsCss).toContain("background-color: #aad3df;");
   });
