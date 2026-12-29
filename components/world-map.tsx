@@ -562,9 +562,23 @@ function WorldFullscreenControl({
   const map = useMap();
   const controlRef = useRef<HTMLDivElement>(null);
   const lockedScrollRef = useRef(false);
+  const resizeRafRef = useRef<number | null>(null);
+  const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPendingResize = useCallback(() => {
+    if (resizeRafRef.current !== null) {
+      cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = null;
+    }
+    if (resizeTimerRef.current !== null) {
+      clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = null;
+    }
+  }, []);
 
   const syncMapSize = useCallback(
     (refit = false) => {
+      cancelPendingResize();
       const apply = () => {
         try {
           map.invalidateSize({ animate: false, pan: false });
@@ -584,14 +598,16 @@ function WorldFullscreenControl({
           /* ignore */
         }
       };
-      requestAnimationFrame(() => {
+      resizeRafRef.current = requestAnimationFrame(() => {
+        resizeRafRef.current = null;
         apply();
-        if (refit) {
-          setTimeout(apply, 120);
-        }
+        resizeTimerRef.current = setTimeout(() => {
+          resizeTimerRef.current = null;
+          apply();
+        }, 120);
       });
     },
-    [map]
+    [map, cancelPendingResize]
   );
 
   const applyFullscreenClass = useCallback(
@@ -675,7 +691,7 @@ function WorldFullscreenControl({
       }
     }
     syncMapSize(true);
-  }, [map, applyFullscreenClass, syncMapSize]);
+  }, [map, onFullscreenChange, applyFullscreenClass, syncMapSize]);
 
   const toggleFullscreen = useCallback(
     (e: React.MouseEvent) => {
@@ -713,7 +729,7 @@ function WorldFullscreenControl({
         } catch {
           /* ignore */
         }
-        syncMapSize();
+        syncMapSize(false);
       }
     };
 
@@ -733,6 +749,7 @@ function WorldFullscreenControl({
 
   useEffect(() => {
     return () => {
+      cancelPendingResize();
       applyFullscreenClass(false);
       if (lockedScrollRef.current) {
         unlockScroll();
@@ -744,8 +761,15 @@ function WorldFullscreenControl({
       } catch {
         /* ignore */
       }
+      try {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
     };
-  }, [applyFullscreenClass]);
+  }, [cancelPendingResize, applyFullscreenClass]);
 
   if (hidden && !isFullscreen) return null;
 
@@ -791,16 +815,22 @@ export const WorldMap = memo(function WorldMap({
 }: Props) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fsSelectedCountry, setFsSelectedCountry] = useState<Country | null>(null);
+  const [fsSelectedExperience, setFsSelectedExperience] = useState<any | null>(null);
   const exitFullscreenRef = useRef<(() => void) | null>(null);
   const isFullscreenRef = useRef(isFullscreen);
   isFullscreenRef.current = isFullscreen;
+  const experiencesModeRef = useRef(experiencesMode);
+  experiencesModeRef.current = experiencesMode;
   const fsCardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isFullscreen) {
       setFsSelectedCountry(null);
+      setFsSelectedExperience(null);
+    } else if (experiencesMode) {
+      setFsSelectedCountry(null);
     }
-  }, [isFullscreen]);
+  }, [isFullscreen, experiencesMode]);
 
   useEffect(() => {
     const el = fsCardRef.current;
@@ -808,15 +838,37 @@ export const WorldMap = memo(function WorldMap({
       L.DomEvent.disableClickPropagation(el);
       L.DomEvent.disableScrollPropagation(el);
     }
-  }, [fsSelectedCountry]);
+  }, [fsSelectedCountry, fsSelectedExperience]);
 
   const handleCountrySelect = useCallback((country: Country) => {
     if (isFullscreenRef.current) {
+      if (experiencesModeRef.current) return;
+      setFsSelectedExperience(null);
       setFsSelectedCountry(country);
     } else {
       onInformationRef.current(country);
     }
   }, []);
+
+  const handleExperienceSelect = useCallback(
+    (record: any) => {
+      if (isFullscreenRef.current) {
+        setFsSelectedCountry(null);
+        setFsSelectedExperience(record);
+      } else {
+        onExperienceClick?.(record);
+      }
+    },
+    [onExperienceClick]
+  );
+
+  const handleFullscreenExperienceDetails = useCallback(() => {
+    if (!fsSelectedExperience) return;
+    const record = fsSelectedExperience;
+    setFsSelectedExperience(null);
+    exitFullscreenRef.current?.();
+    onExperienceClick?.(record);
+  }, [fsSelectedExperience, onExperienceClick]);
 
   const handleFullscreenVisited = useCallback(() => {
     if (!fsSelectedCountry) return;
@@ -1109,6 +1161,8 @@ export const WorldMap = memo(function WorldMap({
         if (selectingLocationRef.current) return;
         safeCloseTooltip(pathLayer);
         if (isFullscreenRef.current) {
+          if (experiencesModeRef.current) return;
+          setFsSelectedExperience(null);
           setFsSelectedCountry(country);
         } else {
           onInformationRef.current(country);
@@ -1131,6 +1185,9 @@ export const WorldMap = memo(function WorldMap({
       pathLayer.off("mouseover", (pathLayer as any)._openTooltip);
 
       pathLayer.on("mouseover", (e: L.LeafletMouseEvent) => {
+        if (isFullscreenRef.current && experiencesModeRef.current) {
+          return;
+        }
         const map = (pathLayer as any)._map;
         if (!map || map._isWheeling || map._animatingZoom || (map.dragging && map.dragging.moving())) {
           return;
@@ -1158,6 +1215,9 @@ export const WorldMap = memo(function WorldMap({
         const latlng = e.latlng;
         hoverTimeoutRef.current = setTimeout(() => {
           hoverTimeoutRef.current = null;
+          if (isFullscreenRef.current && experiencesModeRef.current) {
+            return;
+          }
           const currentMap = (pathLayer as any)._map;
           if (!currentMap || currentMap._isWheeling || currentMap._animatingZoom || (currentMap.dragging && currentMap.dragging.moving())) {
             return;
@@ -1307,7 +1367,54 @@ export const WorldMap = memo(function WorldMap({
         );
       })()}
 
-      {experiencesMode && onAddExperience && !selectingLocation && (
+      {isFullscreen && fsSelectedExperience && (() => {
+        const expTitle =
+          fsSelectedExperience.experience_title ||
+          fsSelectedExperience.location_name ||
+          "Experiencia";
+        const expMeta = fsSelectedExperience.experience_title
+          ? fsSelectedExperience.location_name || "Experiencia registrada"
+          : "Experiencia registrada";
+        return (
+          <div
+            ref={fsCardRef}
+            className="map-fullscreen-country-card map-fullscreen-country-card--experience"
+            role="dialog"
+            aria-label={expTitle}
+          >
+            <div className="map-fullscreen-country-info">
+              <span
+                className="map-fullscreen-country-dot map-fullscreen-country-dot--experience"
+                aria-hidden="true"
+              />
+              <div className="map-fullscreen-country-text">
+                <div className="map-fullscreen-country-name">{expTitle}</div>
+                <div className="map-fullscreen-country-meta">{expMeta}</div>
+              </div>
+            </div>
+            <div className="map-fullscreen-country-actions">
+              <button
+                type="button"
+                className="map-fullscreen-action-btn map-fullscreen-action-btn--exp-primary"
+                onClick={handleFullscreenExperienceDetails}
+              >
+                Ver ficha
+              </button>
+              <button
+                type="button"
+                className="map-fullscreen-card-close"
+                onClick={() => setFsSelectedExperience(null)}
+                aria-label="Cerrar"
+                title="Cerrar"
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {experiencesMode && onAddExperience && !selectingLocation && !isFullscreen && (
         <div
           className="leaflet-control"
           style={{
@@ -1432,7 +1539,7 @@ export const WorldMap = memo(function WorldMap({
         </div>
       )}
 
-      {!selectingLocation && (
+      {!selectingLocation && !isFullscreen && (
         <MapSearchControl
           items={searchItems}
           onSelect={handleSearchSelect}
@@ -1479,7 +1586,7 @@ export const WorldMap = memo(function WorldMap({
           experienceRecords={experienceRecords}
           experiencesMode={experiencesMode}
           selectingLocation={selectingLocation}
-          onExperienceClick={onExperienceClick}
+          onExperienceClick={handleExperienceSelect}
         />
       )}
     </MapContainer>

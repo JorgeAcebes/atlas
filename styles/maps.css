@@ -317,6 +317,58 @@ body.world-map-fullscreen .bottom-nav {
   color: #1f1a24;
 }
 
+/* Dark Catppuccin Mocha theme matching .mode-experiences modal */
+.map-fullscreen-country-card--experience {
+  background: rgba(24, 24, 37, 0.96);
+  border-color: #313244;
+  color: #f0f0f0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.map-fullscreen-country-card--experience .map-fullscreen-country-meta {
+  color: #a6adc8;
+}
+
+.map-fullscreen-country-dot--experience {
+  background: #cba6f7;
+}
+
+.map-fullscreen-action-btn--exp-primary {
+  background: #cba6f7;
+  color: #11111b;
+  border: 1px solid #cba6f7;
+}
+
+.map-fullscreen-action-btn--exp-primary:hover {
+  opacity: 0.92;
+}
+
+.map-fullscreen-country-card--experience .map-fullscreen-card-close {
+  color: #a6adc8;
+}
+
+.map-fullscreen-country-card--experience .map-fullscreen-card-close:hover {
+  background: #313244;
+  color: #ffffff;
+}
+
+@media (max-width: 520px) {
+  .map-fullscreen-country-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .map-fullscreen-country-actions {
+    justify-content: flex-end;
+  }
+
+  .map-fullscreen-action-btn {
+    padding: 8px 12px;
+  }
+}
+
 .map-loading {
   display: grid;
   place-items: center;
