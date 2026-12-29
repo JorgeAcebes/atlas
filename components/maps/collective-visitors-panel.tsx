@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { X } from "lucide-react";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 
 export interface SelectedCollectiveSummit {
@@ -10,6 +11,152 @@ export interface SelectedCollectiveSummit {
   name: string;
   visitors: { id: string; username: string; avatar: string }[];
   isExperience?: boolean;
+}
+
+export function CollectiveFullscreenCard({
+  selectedSummit,
+  isPeaks,
+  scope,
+  onExpand,
+  onClose,
+}: {
+  selectedSummit: SelectedCollectiveSummit;
+  isPeaks: boolean;
+  scope: "all" | "following";
+  onExpand: () => void;
+  onClose: () => void;
+}) {
+  const visitors = selectedSummit.visitors;
+  const count = visitors.length;
+  const isExp = Boolean(selectedSummit.isExperience);
+  const shownAvatars = visitors.slice(0, 3);
+  const extraCount = count - shownAvatars.length;
+
+  const avatarPalette = ["#7b52ab", "#245f52", "#c75a3a"];
+  const dotColor = isExp
+    ? "#cba6f7"
+    : count >= 3
+      ? isPeaks
+        ? "#5c9b7d"
+        : "#7b52ab"
+      : count === 2
+        ? isPeaks
+          ? "#bcd4c8"
+          : "#c5b3da"
+        : count === 1
+          ? "#c75a3a"
+          : "#d2ccc4";
+
+  const meta =
+    count === 0
+      ? scope === "following"
+        ? isPeaks
+          ? "Nadie que sigues"
+          : "Sin visitas de seguidos"
+        : isPeaks
+          ? "Sin ascensos todavía"
+          : "Sin visitantes todavía"
+      : count === 1
+        ? (() => {
+            const handle = visitors[0]?.username?.trim();
+            const base = isExp
+              ? "1 persona la vivió"
+              : isPeaks
+                ? "1 escalador"
+                : "1 visitante";
+            return handle ? `${base} · @${handle}` : base;
+          })()
+        : isExp
+          ? `${count} personas la vivieron`
+          : isPeaks
+            ? `${count} escaladores`
+            : `${count} visitantes`;
+
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+  return (
+    <div
+      className={`collective-fullscreen-card${isExp ? " collective-fullscreen-card--experience" : ""}`}
+      role="dialog"
+      aria-label={selectedSummit.name}
+      onClick={stop}
+      onMouseDown={stop}
+      onTouchStart={stop}
+      onWheel={stop}
+    >
+      <div className="collective-fullscreen-card__main">
+        {count > 0 ? (
+          <div className="collective-fullscreen-card__avatars" aria-hidden="true">
+            {shownAvatars.map((v, idx) => {
+              const initial = (v.username?.trim() || "E").charAt(0).toUpperCase();
+              const bg = avatarPalette[idx % avatarPalette.length];
+              return (
+                <span
+                  key={v.id || `${initial}-${idx}`}
+                  className="collective-fullscreen-card__avatar"
+                  style={{ backgroundColor: bg }}
+                >
+                  {v.avatar ? (
+                    <img
+                      src={getPhotoDisplayUrl(v.avatar, null, { width: 160 })}
+                      alt=""
+                    />
+                  ) : (
+                    initial
+                  )}
+                </span>
+              );
+            })}
+            {extraCount > 0 && (
+              <span className="collective-fullscreen-card__avatar collective-fullscreen-card__avatar--more">
+                +{extraCount}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span
+            className="collective-fullscreen-card__dot"
+            style={{ backgroundColor: dotColor }}
+            aria-hidden="true"
+          />
+        )}
+
+        <div className="collective-fullscreen-card__text">
+          <div className="collective-fullscreen-card__name">{selectedSummit.name}</div>
+          <div className="collective-fullscreen-card__meta">{meta}</div>
+        </div>
+      </div>
+
+      <div className="collective-fullscreen-card__actions">
+        {count > 0 ? (
+          <button
+            type="button"
+            className="collective-fullscreen-card__cta"
+            onClick={(e) => {
+              e.stopPropagation();
+              onExpand();
+            }}
+          >
+            Ver
+          </button>
+        ) : (
+          <span className="collective-fullscreen-card__empty-pill">Sin registros</span>
+        )}
+        <button
+          type="button"
+          className="collective-fullscreen-card__close"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label="Cerrar"
+          title="Cerrar"
+        >
+          <X size={15} strokeWidth={2.2} />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function CollectiveVisitorsPanel({
