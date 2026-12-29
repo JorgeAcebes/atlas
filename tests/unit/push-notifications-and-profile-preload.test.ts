@@ -110,7 +110,7 @@ function createInMemoryPushDb() {
       {
         id: "sub-1",
         user_id: "follower-yes",
-        endpoint: "https://push.example.test/sub-1",
+        endpoint: "https://fcm.googleapis.com/fcm/send/sub-1",
         p256dh: "p256dh-1",
         auth: "auth-1",
         notify_following_posts: true,
@@ -119,7 +119,7 @@ function createInMemoryPushDb() {
       {
         id: "sub-stale",
         user_id: "follower-yes",
-        endpoint: "https://push.example.test/sub-stale",
+        endpoint: "https://fcm.googleapis.com/fcm/send/sub-stale",
         p256dh: "p256dh-stale",
         auth: "auth-stale",
         notify_following_posts: true,
@@ -128,7 +128,7 @@ function createInMemoryPushDb() {
       {
         id: "sub-no-peaks",
         user_id: "follower-no-peaks",
-        endpoint: "https://push.example.test/sub-2",
+        endpoint: "https://updates.push.services.mozilla.com/wpush/v2/sub-2",
         p256dh: "p256dh-2",
         auth: "auth-2",
         notify_following_posts: true,
@@ -137,7 +137,7 @@ function createInMemoryPushDb() {
       {
         id: "sub-stranger",
         user_id: "non-follower",
-        endpoint: "https://push.example.test/sub-3",
+        endpoint: "https://web.push.apple.com/sub-3",
         p256dh: "p256dh-3",
         auth: "auth-3",
         notify_following_posts: true,
@@ -234,12 +234,13 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
     expect(topbarSrc).toContain('import("@/components/profile-settings")');
   });
 
-  it("public/sw.js keeps CACHE_VERSION = 'v16' and registers push + notificationclick listeners", () => {
+  it("public/sw.js bumps CACHE_VERSION = 'v17' and registers push + notificationclick + message listeners", () => {
     const swSrc = fs.readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain('CACHE_VERSION = "v16"');
-    expect(swSrc).toContain('CACHE_NAME = "atlas-cache-v16"');
+    expect(swSrc).toContain('CACHE_VERSION = "v17"');
+    expect(swSrc).toContain('CACHE_NAME = "atlas-cache-v17"');
     expect(swSrc).toContain('self.addEventListener("push"');
     expect(swSrc).toContain('self.addEventListener("notificationclick"');
+    expect(swSrc).toContain('CLEAR_USER_CACHES');
   });
 
   it("migration 036_push_subscriptions.sql enables RLS and avoids DROP statements", () => {
@@ -254,7 +255,7 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
 
   it("notifyFollowersOfNewPost notifies accepted followers matching modality, respects is_test stealth, and deletes 410 subscriptions", async () => {
     const db = createInMemoryPushDb();
-    webPushMocks.staleEndpoints.add("https://push.example.test/sub-stale");
+    webPushMocks.staleEndpoints.add("https://fcm.googleapis.com/fcm/send/sub-stale");
 
     // 1. Peak ascent: follower-no-peaks disabled peaks, so only follower-yes receives push
     const res = await notifyFollowersOfNewPost(db, {
@@ -266,7 +267,7 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
     expect(res.sent).toBe(1);
     expect(webPushMocks.sentCalls).toHaveLength(1);
     expect(webPushMocks.sentCalls[0].subscription.endpoint).toBe(
-      "https://push.example.test/sub-1"
+      "https://fcm.googleapis.com/fcm/send/sub-1"
     );
     expect(webPushMocks.sentCalls[0].payload.body).toContain("@jorge");
     expect(webPushMocks.sentCalls[0].payload.body).toContain("Mulhacén");
@@ -289,7 +290,7 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
 
   it("notifyCompanionsOfSharedRecord only notifies companions with verified pending invitations", async () => {
     const db = createInMemoryPushDb();
-    webPushMocks.staleEndpoints.add("https://push.example.test/sub-stale");
+    webPushMocks.staleEndpoints.add("https://fcm.googleapis.com/fcm/send/sub-stale");
 
     const res = await notifyCompanionsOfSharedRecord(db, {
       actorUserId: "actor-1",
@@ -302,7 +303,7 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
     expect(res.sent).toBe(1);
     expect(webPushMocks.sentCalls).toHaveLength(1);
     expect(webPushMocks.sentCalls[0].subscription.endpoint).toBe(
-      "https://push.example.test/sub-1"
+      "https://fcm.googleapis.com/fcm/send/sub-1"
     );
     expect(webPushMocks.sentCalls[0].payload.url).toBe("/social?inbox=shared");
     expect(webPushMocks.sentCalls[0].payload.body).toContain("Japón");

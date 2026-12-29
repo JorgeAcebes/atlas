@@ -69,11 +69,24 @@ REVOKE ALL ON FUNCTION public.get_mutual_followers() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_mutual_followers() TO authenticated;
 
 -- Pin search_path = public on remaining public functions flagged by Supabase Security Advisor
-ALTER FUNCTION public.get_collective_summits(text, boolean) SET search_path = public;
-ALTER FUNCTION public.get_recommended_profiles() SET search_path = public;
-ALTER FUNCTION public.cleanup_legacy_shared_peaks_photos() SET search_path = public;
-ALTER FUNCTION public.cleanup_category_overrides() SET search_path = public;
-ALTER FUNCTION public.check_custom_category_not_predefined() SET search_path = public;
+DO $$
+BEGIN
+  IF to_regprocedure('public.get_collective_summits(text, boolean)') IS NOT NULL THEN
+    ALTER FUNCTION public.get_collective_summits(text, boolean) SET search_path = public;
+  END IF;
+  IF to_regprocedure('public.get_recommended_profiles()') IS NOT NULL THEN
+    ALTER FUNCTION public.get_recommended_profiles() SET search_path = public;
+  END IF;
+  IF to_regprocedure('public.cleanup_legacy_shared_peaks_photos()') IS NOT NULL THEN
+    ALTER FUNCTION public.cleanup_legacy_shared_peaks_photos() SET search_path = public;
+  END IF;
+  IF to_regprocedure('public.cleanup_category_overrides()') IS NOT NULL THEN
+    ALTER FUNCTION public.cleanup_category_overrides() SET search_path = public;
+  END IF;
+  IF to_regprocedure('public.check_custom_category_not_predefined()') IS NOT NULL THEN
+    ALTER FUNCTION public.check_custom_category_not_predefined() SET search_path = public;
+  END IF;
+END $$;
 
 -- Restrict SECURITY DEFINER helpers to minimum required roles
 REVOKE ALL ON FUNCTION public.get_recommended_profiles() FROM PUBLIC, anon;
@@ -85,8 +98,13 @@ GRANT EXECUTE ON FUNCTION public.get_total_photos_storage_bytes() TO service_rol
 REVOKE ALL ON FUNCTION public.get_email_for_login(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_email_for_login(text) TO service_role;
 
-REVOKE ALL ON FUNCTION public.get_email_for_login(text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_email_for_login(text, text) TO service_role;
+DO $$
+BEGIN
+  IF to_regprocedure('public.get_email_for_login(text, text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.get_email_for_login(text, text) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.get_email_for_login(text, text) TO service_role;
+  END IF;
+END $$;
 
 REVOKE ALL ON FUNCTION public.get_collective_visited_countries() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_collective_visited_countries() TO service_role;

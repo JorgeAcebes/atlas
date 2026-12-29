@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { datesOverlap, CompanionProfile, acceptTripInvitation, RecordCompanion } from "@/lib/companions";
+import {
+  datesOverlap,
+  CompanionProfile,
+  acceptTripInvitation,
+  RecordCompanion,
+  syncMutualTripInvitationsBatch,
+} from "@/lib/companions";
 import { compareFeedRecords, areFeedItemsConnected } from "@/lib/feed-sort";
 import { createMockSupabaseClient, MockSupabaseClient } from "@/tests/mocks/supabase-mock";
 
@@ -623,6 +629,50 @@ describe("Companions & Shared Trips Functionality", () => {
       expect(selectorSource).toContain('"+ Modificar compañero"');
       expect(selectorSource).toContain('"+ Modificar compañeros"');
       expect(selectorSource).toContain("tempSelected.length === 1");
+    });
+  });
+
+  describe("Batch Mutual Trip Sync (Mixed Mutual + New Companion)", () => {
+    beforeEach(() => {
+      mockSupabase = createMockSupabaseClient();
+    });
+
+    it("resolves a single canonical trip_group_id when mixing a new companion and a mutual companion", async () => {
+      await mockSupabase.from("record_companions").insert({
+        id: "inv-carlos",
+        trip_group_id: "group-carlos",
+        inviter_id: "carlos",
+        companion_id: "me",
+        item_id: "granada",
+        sub_item_id: null,
+        start_date: "2026-08-10",
+        end_date: "2026-08-10",
+        status: "pending",
+      });
+      await mockSupabase.from("ascents").insert({
+        id: "asc-me",
+        user_id: "me",
+        summit_id: "granada",
+        achieved_on: "2026-08-10",
+        trip_group_id: "group-new",
+      });
+
+      const result = await syncMutualTripInvitationsBatch({
+        currentUserId: "me",
+        companionIds: ["ana", "carlos"],
+        itemId: "granada",
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        currentTripGroupId: "group-new",
+        recordType: "ascent",
+      });
+
+      expect(result.resolvedTripGroupId).toBe("group-carlos");
+      expect(result.mutualCompanionIds.has("carlos")).toBe(true);
+      expect(result.mutualCompanionIds.has("ana")).toBe(false);
+
+      const updatedInv = mockSupabase.getTableData("record_companions").find((r) => r.id === "inv-carlos");
+      expect(updatedInv?.status).toBe("accepted");
     });
   });
 

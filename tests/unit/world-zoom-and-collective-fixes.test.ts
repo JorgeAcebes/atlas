@@ -247,7 +247,8 @@ describe("CollectiveMap horizontal fullscreen mode & resolver wiring", () => {
   it("prevents sub-pixel white seams between Leaflet raster tiles at fractional zoom", () => {
     const mapsCss = readFile("styles/maps.css");
     expect(mapsCss).toContain("outline: 1px solid transparent;");
-    expect(mapsCss).toContain("256.5px");
+    expect(mapsCss).toContain("mix-blend-mode: normal !important;");
+    expect(mapsCss).toContain("257px");
   });
 
   it("clusters collective experiences into compact dots below EXPERIENCE_ICON_REVEAL_ZOOM with collective CSS specificity", () => {

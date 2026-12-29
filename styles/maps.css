@@ -141,6 +141,7 @@
 
 .map.map-world {
   height: min(74vh, 720px);
+  background-color: #aad3df;
 }
 
 .map.map-world.map-world--fullscreen,
@@ -429,11 +430,13 @@ body.world-map-fullscreen .bottom-nav {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   outline: 1px solid transparent;
+  mix-blend-mode: normal !important;
 }
 
 .leaflet-container .leaflet-tile-pane .leaflet-tile-container img.leaflet-tile {
-  width: 256.5px !important;
-  height: 256.5px !important;
+  width: 257px !important;
+  height: 257px !important;
+  mix-blend-mode: normal !important;
 }
 
 .leaflet-control-attribution {

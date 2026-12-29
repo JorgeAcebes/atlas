@@ -37,8 +37,8 @@ export function isUnknownDate(dateVal: string | undefined | null): boolean {
       return true;
     }
   }
-  const d = new Date(dateVal);
-  if (isNaN(d.getTime())) return true;
+  const d = parseLocalNoonDate(dateVal);
+  if (!d) return true;
   return d.getFullYear() <= 1900;
 }
 

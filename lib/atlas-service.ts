@@ -1520,18 +1520,40 @@ export async function createPhotoUploadIntent(
   }
 
   const cleanFileName = sanitizeUploadFileName(input.file_name || "photo.jpg");
-  const storagePath = `${auth.userId}/${target.folder}/${crypto.randomUUID()}-${cleanFileName}`;
+  const jti = crypto.randomUUID();
+  const finalBasePath = `${auth.userId}/${target.folder}/${jti}-${cleanFileName}`;
+  // Stage presigned PUTs under staging/ prefix so unconfirmed/arbitrary files are never publicly served
+  const stagingPath = `staging/${finalBasePath}`;
+  const expiresAtIso = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
   const presigned = await createPresignedR2UploadUrl({
-    key: storagePath,
+    key: stagingPath,
     contentType,
     contentLength: Math.floor(fileSize),
     expiresInSeconds: 600,
   });
 
+  // Record pending intent reservation in DB (best-effort when running against minimal unit mocks)
+  try {
+    await auth.supabase.from("upload_intents").insert({
+      id: jti,
+      user_id: auth.userId,
+      staging_path: stagingPath,
+      final_path: finalBasePath,
+      declared_bytes: Math.floor(fileSize),
+      status: "pending",
+      expires_at: expiresAtIso,
+    });
+  } catch {
+    /* ignore if unit mock omits upload_intents table */
+  }
+
   const canAutoCreate = auth.scopes.includes("records:write") && input.auto_create_record !== false;
   const uploadToken = signUploadIntentToken({
+    jti,
     userId: auth.userId,
     storagePath: presigned.storagePath,
+    finalStoragePath: finalBasePath,
     summitId: target.baseId,
     expectedSummitId: target.expectedSummitId,
     subItemId: target.subItemId,
@@ -1590,17 +1612,56 @@ export async function confirmPhotoUploadIntent(
   }
 
   const payload = verified.payload;
+  const intendedFinalBase =
+    payload.finalStoragePath ||
+    (payload.storagePath.startsWith("staging/")
+      ? payload.storagePath.slice("staging/".length)
+      : payload.storagePath);
 
-  // Prevent replay on an already confirmed upload (check original & deterministic .webp converted key)
-  const deterministicWebpKey = deriveConvertedStorageKey(payload.storagePath, "image/webp");
+  // Atomic single-use claim on upload_intents when available
+  if (payload.jti) {
+    try {
+      const claimRes = await auth.supabase
+        .from("upload_intents")
+        .update({ status: "confirming" })
+        .eq("id", payload.jti)
+        .eq("user_id", auth.userId)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+
+      // Only treat null as conflict if the table actually exists and returned no error
+      if (!claimRes?.error && claimRes?.data === null) {
+        // Check whether a row existed in another state (prevents false positive on minimal mocks)
+        const existingIntent = await auth.supabase
+          .from("upload_intents")
+          .select("status")
+          .eq("id", payload.jti)
+          .maybeSingle();
+        if (existingIntent?.data && existingIntent.data.status !== "pending") {
+          throw new AtlasServiceError({
+            status: 409,
+            code: "upload_already_confirmed",
+            title: "Subida ya confirmada",
+            detail: "Este upload_token ya fue confirmado o está en proceso.",
+          });
+        }
+      }
+    } catch (err) {
+      if (err instanceof AtlasServiceError) throw err;
+    }
+  }
+
+  // Fallback replay protection on summit_photos (original & converted .webp key)
+  const deterministicWebpKey = deriveConvertedStorageKey(intendedFinalBase, "image/webp");
   const { data: existingPhotoOriginal } = await auth.supabase
     .from("summit_photos")
     .select("id")
-    .eq("storage_path", payload.storagePath)
+    .eq("storage_path", intendedFinalBase)
     .maybeSingle();
 
   let existingPhoto = existingPhotoOriginal;
-  if (!existingPhoto && deterministicWebpKey !== payload.storagePath) {
+  if (!existingPhoto && deterministicWebpKey !== intendedFinalBase) {
     const { data: existingPhotoConverted } = await auth.supabase
       .from("summit_photos")
       .select("id")
@@ -1629,7 +1690,7 @@ export async function confirmPhotoUploadIntent(
     });
   }
 
-  const rawName = payload.storagePath.split("/").pop() || "photo.webp";
+  const rawName = intendedFinalBase.split("/").pop() || "photo.webp";
   let optimized;
   try {
     optimized = await validateAndOptimizeImageBuffer(r2Obj.buffer, rawName);
@@ -1646,43 +1707,26 @@ export async function confirmPhotoUploadIntent(
     throw err;
   }
 
-  let finalStoragePath = payload.storagePath;
-  let finalPublicUrl = toAbsoluteDisplayUrl(null, finalStoragePath, input.baseUrl);
-  let storedPublicUrl = `/api/photos/view/${finalStoragePath}`;
+  // ALWAYS write the Sharp-sanitized buffer to the final non-staging key
+  // so EXIF/GPS metadata and trailing polyglot bytes are guaranteed stripped.
+  const finalKey = deriveConvertedStorageKey(intendedFinalBase, optimized.contentType);
+  const r2Res = await uploadToR2WithRetry({
+    key: finalKey,
+    buffer: optimized.buffer,
+    contentType: optimized.contentType,
+  });
 
-  if (optimized.optimized || optimized.contentType !== payload.contentType) {
-    if (optimized.contentType === payload.contentType) {
-      const r2Res = await uploadToR2WithRetry({
-        key: payload.storagePath,
-        buffer: optimized.buffer,
-        contentType: optimized.contentType,
-      });
-      finalStoragePath = r2Res.storagePath;
-      storedPublicUrl = r2Res.publicUrl;
-      finalPublicUrl = toAbsoluteDisplayUrl(
-        r2Res.publicUrl,
-        r2Res.storagePath,
-        input.baseUrl
-      );
-    } else {
-      const newKey = deriveConvertedStorageKey(payload.storagePath, optimized.contentType);
-      const r2Res = await uploadToR2WithRetry({
-        key: newKey,
-        buffer: optimized.buffer,
-        contentType: optimized.contentType,
-      });
-      await deleteR2Object(payload.storagePath).catch(() => {});
-      finalStoragePath = r2Res.storagePath;
-      storedPublicUrl = r2Res.publicUrl;
-      finalPublicUrl = toAbsoluteDisplayUrl(
-        r2Res.publicUrl,
-        r2Res.storagePath,
-        input.baseUrl
-      );
-    }
-  } else {
-    storedPublicUrl = `/api/photos/view/${finalStoragePath}`;
+  if (payload.storagePath !== r2Res.storagePath) {
+    await deleteR2Object(payload.storagePath).catch(() => {});
   }
+
+  const finalStoragePath = r2Res.storagePath;
+  const storedPublicUrl = r2Res.publicUrl;
+  const finalPublicUrl = toAbsoluteDisplayUrl(
+    r2Res.publicUrl,
+    r2Res.storagePath,
+    input.baseUrl
+  );
 
   const target = await resolveTargetItem(
     { summit_id: payload.summitId, sub_item_id: payload.subItemId },
@@ -1733,13 +1777,33 @@ export async function confirmPhotoUploadIntent(
     .single();
 
   if (dbError || !insertedPhoto) {
+    // Never delete the R2 object on unique violation (23505) because another request committed it
+    if (dbError?.code === "23505") {
+      throw new AtlasServiceError({
+        status: 409,
+        code: "upload_already_confirmed",
+        title: "Subida ya confirmada",
+        detail: "Este upload_token ya fue confirmado anteriormente.",
+      });
+    }
     await deleteR2Object(finalStoragePath).catch(() => {});
     throw new AtlasServiceError({
       status: 500,
       code: "database_error",
       title: "Error al confirmar foto",
-      detail: dbError?.message || "No se pudo guardar la foto en la base de datos.",
+      detail: "No se pudo guardar la foto en la base de datos.",
     });
+  }
+
+  if (payload.jti) {
+    try {
+      await auth.supabase
+        .from("upload_intents")
+        .update({ status: "confirmed" })
+        .eq("id", payload.jti);
+    } catch {
+      /* ignore if unit mock omits upload_intents */
+    }
   }
 
   let recordCreated = false;

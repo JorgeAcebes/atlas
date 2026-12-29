@@ -204,6 +204,20 @@ export function AuthProvider({
     }
   }, []);
 
+  const lastMediaCookieTokenRef = useRef<string | null>(null);
+
+  const syncMediaSessionCookie = useCallback((accessToken: string | null | undefined) => {
+    if (typeof window === "undefined" || !accessToken) return;
+    if (lastMediaCookieTokenRef.current === accessToken) return;
+    lastMediaCookieTokenRef.current = accessToken;
+    fetch("/api/auth/media-session", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => {
+      lastMediaCookieTokenRef.current = null;
+    });
+  }, []);
+
   const signOut = useCallback(async () => {
     const tokenBeforeSignOut = globalSession?.access_token;
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
@@ -224,9 +238,19 @@ export function AuthProvider({
             }).catch(() => {});
           }
         }
+        // Purge cached photos & authenticated HTML pages from Service Worker
+        const swTarget = navigator.serviceWorker.controller || reg?.active;
+        if (swTarget) {
+          swTarget.postMessage({ type: "CLEAR_USER_CACHES" });
+        }
       } catch {
         /* best-effort push cleanup before signOut */
       }
+    }
+
+    if (typeof window !== "undefined") {
+      lastMediaCookieTokenRef.current = null;
+      await fetch("/api/auth/media-session", { method: "DELETE" }).catch(() => {});
     }
 
     if (supabase) {
@@ -274,6 +298,7 @@ export function AuthProvider({
         globalSession = initSession;
         setSession(initSession);
         persistSessionSnapshot(initSession);
+        syncMediaSessionCookie(initSession.access_token);
         preloadSocialConnections(initSession.user.id);
         if (!globalProfile || globalProfile.id !== initSession.user.id) {
           refreshProfile(initSession);
@@ -313,6 +338,7 @@ export function AuthProvider({
         globalSession = nextSession;
         setSession(nextSession);
         persistSessionSnapshot(nextSession);
+        syncMediaSessionCookie(nextSession.access_token);
         preloadSocialConnections(nextSession.user.id);
         if (!globalProfile || globalProfile.id !== nextSession.user.id) {
           refreshProfile(nextSession);
@@ -326,7 +352,7 @@ export function AuthProvider({
       isMounted = false;
       listener.subscription.unsubscribe();
     };
-  }, [refreshProfile]);
+  }, [refreshProfile, syncMediaSessionCookie]);
 
   const authContextValue = useMemo(
     () => ({

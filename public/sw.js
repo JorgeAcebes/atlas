@@ -1,5 +1,5 @@
-const CACHE_VERSION = "v16";
-const CACHE_NAME = "atlas-cache-v16";
+const CACHE_VERSION = "v17";
+const CACHE_NAME = "atlas-cache-v17";
 const PHOTOS_CACHE = `atlas-photos-${CACHE_VERSION}`;
 const TILES_CACHE = `atlas-tiles-${CACHE_VERSION}`;
 
@@ -54,12 +54,46 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isPrivateOrNoStore(response) {
+  if (!response || !response.headers) return false;
+  const cc = (response.headers.get("Cache-Control") || "").toLowerCase();
+  return cc.includes("private") || cc.includes("no-store");
+}
+
 function isPhotoUrl(url) {
   if (url.origin === self.location.origin && url.pathname.startsWith("/api/photos/view/")) {
     return true;
   }
-  return url.hostname.endsWith(".r2.dev") || url.pathname.startsWith("/photos/");
+  return url.hostname.endsWith(".r2.dev") || (url.origin === self.location.origin && url.pathname.startsWith("/photos/"));
 }
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "CLEAR_USER_CACHES") {
+    event.waitUntil(
+      (async () => {
+        try {
+          await caches.delete(PHOTOS_CACHE);
+          const appCache = await caches.open(CACHE_NAME);
+          const keys = await appCache.keys();
+          await Promise.all(
+            keys
+              .filter((k) => {
+                try {
+                  const p = new URL(k.url).pathname;
+                  return p === "/" || p === "/social" || p === "/developers" || p === "/ranking" || p === "/picos" || p === "/paises";
+                } catch {
+                  return false;
+                }
+              })
+              .map((k) => appCache.delete(k))
+          );
+        } catch {
+          /* ignore cache purge errors */
+        }
+      })()
+    );
+  }
+});
 
 function isImmutableAsset(url) {
   return (
@@ -135,7 +169,7 @@ self.addEventListener("fetch", (event) => {
             }
           }
 
-          if (response && response.ok && response.status === 200) {
+          if (response && response.ok && response.status === 200 && !isPrivateOrNoStore(response)) {
             event.waitUntil(
               cache
                 .put(req, response.clone())
@@ -245,14 +279,16 @@ self.addEventListener("fetch", (event) => {
         try {
           const preloadResp = await event.preloadResponse;
           if (preloadResp && preloadResp.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            cache.put(req, preloadResp.clone());
+            if (!isPrivateOrNoStore(preloadResp)) {
+              const cache = await caches.open(CACHE_NAME);
+              event.waitUntil(cache.put(req, preloadResp.clone()).catch(() => {}));
+            }
             return preloadResp;
           }
           const networkResp = await fetch(req);
-          if (networkResp && networkResp.ok) {
+          if (networkResp && networkResp.ok && !isPrivateOrNoStore(networkResp)) {
             const cache = await caches.open(CACHE_NAME);
-            cache.put(req, networkResp.clone());
+            event.waitUntil(cache.put(req, networkResp.clone()).catch(() => {}));
           }
           return networkResp;
         } catch {
@@ -315,8 +351,17 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  const rawTarget =
     (event.notification && event.notification.data && event.notification.data.url) || "/social";
+  let targetUrl = "/social";
+  try {
+    const parsed = new URL(rawTarget, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      targetUrl = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch {
+    targetUrl = "/social";
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {

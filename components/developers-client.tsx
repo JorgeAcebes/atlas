@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, Copy, KeyRound, Plus, Trash2, Terminal, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
 import { AuthDialog } from "@/components/auth-dialog";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { supabase } from "@/lib/supabase";
 
 interface ApiKeyItem {
@@ -45,6 +46,8 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
   const [newlyCreatedSecret, setNewlyCreatedSecret] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SnippetTab>("mcp");
+  const [keyPendingRevoke, setKeyPendingRevoke] = useState<ApiKeyItem | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.origin) {
@@ -161,6 +164,7 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
     const token = await resolveAccessToken();
     if (!token) return;
     setKeysError("");
+    setRevokingId(keyId);
     try {
       const res = await fetch(`/api/v1/keys/${encodeURIComponent(keyId)}`, {
         method: "DELETE",
@@ -174,6 +178,8 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
       }
     } catch {
       setKeysError("Error de red al revocar la API Key.");
+    } finally {
+      setRevokingId(null);
     }
   };
 
@@ -704,7 +710,8 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                       {!isRevoked && (
                         <button
                           type="button"
-                          onClick={() => handleRevokeKey(k.id)}
+                          disabled={revokingId === k.id}
+                          onClick={() => setKeyPendingRevoke(k)}
                           className="button button--outline"
                           style={{
                             color: "#a34f3d",
@@ -714,10 +721,11 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                             display: "inline-flex",
                             alignItems: "center",
                             gap: "0.3rem",
+                            opacity: revokingId === k.id ? 0.6 : 1,
                           }}
                         >
                           <Trash2 size={14} />
-                          Revocar
+                          {revokingId === k.id ? "Revocando..." : "Revocar"}
                         </button>
                       )}
                     </div>
@@ -816,6 +824,23 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
       {showAuthDialog && (
         <AuthDialog initialTab="login" onClose={() => setShowAuthDialog(false)} />
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(keyPendingRevoke)}
+        message={
+          keyPendingRevoke
+            ? `¿Seguro que quieres revocar la API Key "${keyPendingRevoke.name}"? Dejará de funcionar al instante.`
+            : ""
+        }
+        confirmText="Revocar"
+        cancelText="Cancelar"
+        onCancel={() => setKeyPendingRevoke(null)}
+        onConfirm={() => {
+          const id = keyPendingRevoke?.id;
+          setKeyPendingRevoke(null);
+          if (id) handleRevokeKey(id);
+        }}
+      />
     </div>
   );
 }

@@ -2,8 +2,10 @@ import crypto from "node:crypto";
 import { hasUnsafePathTraversal } from "@/lib/photo-security";
 
 export interface UploadIntentPayload {
+  jti?: string;
   userId: string;
   storagePath: string;
+  finalStoragePath?: string;
   summitId: string;
   expectedSummitId: string;
   subItemId: string | null;
@@ -28,18 +30,20 @@ export interface UploadIntentPayload {
   exp: number;
 }
 
-function getIntentSecret(): string {
+function getIntentKey(): Buffer {
   const secret =
     process.env.ATLAS_UPLOAD_TOKEN_SECRET?.trim() ||
     process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!secret) {
     throw new Error("ATLAS_UPLOAD_TOKEN_SECRET o SUPABASE_SERVICE_ROLE_KEY requerido para firmar tokens de subida.");
   }
-  return secret;
+  return Buffer.from(
+    crypto.hkdfSync("sha256", secret, "", "atlas-upload-intent-v1", 32)
+  );
 }
 
-function signDigest(encodedPayload: string, secret: string): Buffer {
-  return crypto.createHmac("sha256", secret).update(encodedPayload).digest();
+function signDigest(encodedPayload: string, secretKey: Buffer): Buffer {
+  return crypto.createHmac("sha256", secretKey).update(encodedPayload).digest();
 }
 
 /**
@@ -49,9 +53,11 @@ export function signUploadIntentToken(
   payload: UploadIntentPayload,
   secretOverride?: string
 ): string {
-  const secret = secretOverride || getIntentSecret();
+  const secretKey = secretOverride
+    ? Buffer.from(crypto.hkdfSync("sha256", secretOverride, "", "atlas-upload-intent-v1", 32))
+    : getIntentKey();
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = signDigest(encodedPayload, secret).toString("base64url");
+  const sig = signDigest(encodedPayload, secretKey).toString("base64url");
   return `v1.${encodedPayload}.${sig}`;
 }
 
@@ -76,9 +82,11 @@ export function verifyUploadIntentToken(
     return { ok: false, code: "invalid_upload_token", detail: "Formato de upload_token inválido." };
   }
 
-  let secret: string;
+  let secretKey: Buffer;
   try {
-    secret = secretOverride || getIntentSecret();
+    secretKey = secretOverride
+      ? Buffer.from(crypto.hkdfSync("sha256", secretOverride, "", "atlas-upload-intent-v1", 32))
+      : getIntentKey();
   } catch (err: any) {
     return {
       ok: false,
@@ -94,7 +102,7 @@ export function verifyUploadIntentToken(
     return { ok: false, code: "invalid_upload_token", detail: "Firma de upload_token malformada." };
   }
 
-  const expectedSig = signDigest(parts[1], secret);
+  const expectedSig = signDigest(parts[1], secretKey);
   if (
     providedSig.length !== expectedSig.length ||
     !crypto.timingSafeEqual(providedSig, expectedSig)
@@ -130,10 +138,19 @@ export function verifyUploadIntentToken(
     };
   }
 
+  const validPrefix =
+    payload.storagePath.startsWith(`${expectedUserId}/`) ||
+    payload.storagePath.startsWith(`staging/${expectedUserId}/`);
+  const validFinalPrefix =
+    payload.finalStoragePath === undefined ||
+    (!hasUnsafePathTraversal(payload.finalStoragePath) &&
+      payload.finalStoragePath.startsWith(`${expectedUserId}/`));
+
   if (
     typeof payload.storagePath !== "string" ||
     hasUnsafePathTraversal(payload.storagePath) ||
-    !payload.storagePath.startsWith(`${expectedUserId}/`)
+    !validPrefix ||
+    !validFinalPrefix
   ) {
     return {
       ok: false,

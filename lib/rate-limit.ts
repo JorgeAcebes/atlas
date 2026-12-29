@@ -17,14 +17,18 @@ export interface RateLimiterOptions {
 export class RateLimiter {
   private windowMs: number;
   private max: number;
+  private maxEntries: number;
+  private lastPruneAt = 0;
   private hits: Map<string, number[]> = new Map();
 
-  constructor(options: RateLimiterOptions) {
+  constructor(options: RateLimiterOptions & { maxEntries?: number }) {
     this.windowMs = options.windowMs;
     this.max = options.max;
+    this.maxEntries = options.maxEntries ?? 5000;
   }
 
   private pruneExpired(now: number): void {
+    this.lastPruneAt = now;
     const windowStart = now - this.windowMs;
     for (const [k, ts] of this.hits.entries()) {
       const active = ts.filter((t) => t > windowStart);
@@ -34,11 +38,20 @@ export class RateLimiter {
         this.hits.set(k, active);
       }
     }
+    if (this.hits.size > this.maxEntries) {
+      const toEvict = this.hits.size - this.maxEntries;
+      let evicted = 0;
+      for (const oldestKey of this.hits.keys()) {
+        this.hits.delete(oldestKey);
+        evicted += 1;
+        if (evicted >= toEvict) break;
+      }
+    }
   }
 
   public check(key: string): RateLimitResult {
     const now = Date.now();
-    if (this.hits.size > 1000) {
+    if (this.hits.size > 1000 && now - this.lastPruneAt > 5000) {
       this.pruneExpired(now);
     }
 
@@ -84,10 +97,10 @@ export function getClientIp(request: Request): string {
     const firstVercelIp = vercelForwardedFor.split(",")[0].trim();
     if (firstVercelIp) return firstVercelIp;
   }
-  const xForwardedFor = request.headers.get("x-forwarded-for");
-  if (xForwardedFor) {
-    const firstIp = xForwardedFor.split(",")[0].trim();
-    if (firstIp) return firstIp;
+
+  const cfConnectingIp = request.headers.get("cf-connecting-ip");
+  if (cfConnectingIp && cfConnectingIp.trim()) {
+    return cfConnectingIp.trim();
   }
 
   const xRealIp = request.headers.get("x-real-ip");
@@ -95,12 +108,47 @@ export function getClientIp(request: Request): string {
     return xRealIp.trim();
   }
 
-  const cfConnectingIp = request.headers.get("cf-connecting-ip");
-  if (cfConnectingIp && cfConnectingIp.trim()) {
-    return cfConnectingIp.trim();
+  const xForwardedFor = request.headers.get("x-forwarded-for");
+  if (xForwardedFor) {
+    const firstIp = xForwardedFor.split(",")[0].trim();
+    if (firstIp) return firstIp;
   }
 
   return "127.0.0.1";
+}
+
+/**
+ * Distributed rate limit backed by Supabase `check_rate_limit` RPC,
+ * gracefully falling back to the bounded in-memory limiter if RPC is unavailable.
+ */
+export async function checkDistributedRateLimit(
+  fallbackLimiter: RateLimiter,
+  key: string,
+  windowSeconds: number,
+  max: number,
+  supabaseAdmin?: any
+): Promise<RateLimitResult> {
+  if (supabaseAdmin && typeof supabaseAdmin.rpc === "function") {
+    try {
+      const { data, error } = await supabaseAdmin.rpc("check_rate_limit", {
+        p_key: key,
+        p_window_seconds: windowSeconds,
+        p_max: max,
+      });
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!error && row && typeof row.allowed === "boolean") {
+        return {
+          success: row.allowed,
+          limit: max,
+          remaining: typeof row.remaining === "number" ? row.remaining : 0,
+          resetMs: typeof row.reset_ms === "number" ? row.reset_ms : windowSeconds * 1000,
+        };
+      }
+    } catch {
+      /* fallback to in-memory limiter */
+    }
+  }
+  return fallbackLimiter.check(key);
 }
 
 export const authRateLimiter = new RateLimiter({
@@ -119,6 +167,11 @@ export const apiRateLimiter = new RateLimiter({
 });
 
 export const mcpRateLimiter = new RateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+});
+
+export const photoResizeRateLimiter = new RateLimiter({
   windowMs: 60 * 1000,
   max: 120,
 });

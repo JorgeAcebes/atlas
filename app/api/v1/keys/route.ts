@@ -1,4 +1,8 @@
-import { generateApiKey, parseRequestedScopes } from "@/lib/api-auth";
+import {
+  createServiceRoleClient,
+  generateApiKey,
+  parseRequestedScopes,
+} from "@/lib/api-auth";
 import {
   corsPreflightResponse,
   jsonResponse,
@@ -23,17 +27,21 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false });
 
   if (error) {
+    console.error("[API Keys GET] Database error:", error.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al listar API Keys",
-      detail: error.message,
+      detail: "Error interno de base de datos.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });
   }
 
-  return jsonResponse({ keys: data || [] }, 200, guard.headers);
+  return jsonResponse({ keys: data || [] }, 200, {
+    ...guard.headers,
+    "Cache-Control": "private, no-store",
+  });
 }
 
 export async function POST(request: Request) {
@@ -94,8 +102,20 @@ export async function POST(request: Request) {
     expiresAt = new Date(Date.now() + Math.floor(days) * 86_400_000).toISOString();
   }
 
+  const adminClient = createServiceRoleClient();
+  if (!adminClient) {
+    return problemResponse({
+      status: 503,
+      code: "server_misconfigured",
+      title: "Configuración del servidor incompleta",
+      detail: "No se pudo crear la API Key en este momento.",
+      headers: guard.headers,
+      baseUrl: guard.baseUrl,
+    });
+  }
+
   const nowIso = new Date().toISOString();
-  const { count: activeCount, error: countErr } = await guard.auth.supabase
+  const { count: activeCount, error: countErr } = await adminClient
     .from("api_keys")
     .select("id", { count: "exact", head: true })
     .eq("user_id", guard.auth.userId)
@@ -103,11 +123,12 @@ export async function POST(request: Request) {
     .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
 
   if (countErr) {
+    console.error("[API Keys POST] Count error:", countErr.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al comprobar límite de claves",
-      detail: countErr.message,
+      detail: "Error interno de base de datos.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });
@@ -127,7 +148,7 @@ export async function POST(request: Request) {
 
   const { rawKey, keyPrefix, keyHash } = generateApiKey();
 
-  const { data: inserted, error: insertErr } = await guard.auth.supabase
+  const { data: inserted, error: insertErr } = await adminClient
     .from("api_keys")
     .insert({
       user_id: guard.auth.userId,
@@ -141,11 +162,12 @@ export async function POST(request: Request) {
     .single();
 
   if (insertErr || !inserted) {
+    console.error("[API Keys POST] Insert error:", insertErr?.message);
     return problemResponse({
       status: 500,
       code: "database_error",
       title: "Error al crear API Key",
-      detail: insertErr?.message || "No se pudo guardar la clave.",
+      detail: "No se pudo guardar la clave.",
       headers: guard.headers,
       baseUrl: guard.baseUrl,
     });

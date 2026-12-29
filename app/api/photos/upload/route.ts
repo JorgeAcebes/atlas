@@ -4,6 +4,7 @@ import {
   isR2Configured,
   checkStorageLimit,
   uploadR2Object,
+  deleteR2Objects,
 } from "@/lib/r2-storage";
 import {
   sanitizeUploadFileName,
@@ -92,6 +93,26 @@ export async function POST(request: Request) {
 
     const summitId = (formData.get("summitId") as string) || "general";
     const folder = sanitizeUploadFileName(summitId || "general");
+
+    const shouldCommit = formData.get("commit") === "true";
+    const expectedSummitId =
+      typeof formData.get("expectedSummitId") === "string"
+        ? (formData.get("expectedSummitId") as string).trim()
+        : "";
+    const takenOn =
+      typeof formData.get("takenOn") === "string"
+        ? (formData.get("takenOn") as string).trim()
+        : "";
+    let shotAts: string[] = [];
+    const rawShotAts = formData.get("shotAts");
+    if (typeof rawShotAts === "string" && rawShotAts.trim()) {
+      try {
+        const parsed = JSON.parse(rawShotAts);
+        if (Array.isArray(parsed)) shotAts = parsed.map((v) => String(v || ""));
+      } catch {
+        shotAts = [];
+      }
+    }
 
     const rawBatchFiles = formData
       .getAll("files")
@@ -187,9 +208,36 @@ export async function POST(request: Request) {
         })
       );
 
+      let insertedPhotos: any[] | null = null;
+      if (shouldCommit && expectedSummitId && takenOn && serviceRoleKey) {
+        const rows = uploads.map((u, idx) => ({
+          user_id: user.id,
+          summit_id: expectedSummitId,
+          storage_path: u.storagePath,
+          public_url: u.publicUrl,
+          file_size: u.fileSize,
+          taken_on: takenOn,
+          shot_at: shotAts[idx] || new Date().toISOString(),
+        }));
+        const { data: dbRows, error: dbErr } = await supabaseAdmin
+          .from("summit_photos")
+          .insert(rows)
+          .select();
+        if (dbErr || !dbRows) {
+          await deleteR2Objects(uploads.map((u) => u.storagePath)).catch(() => {});
+          console.error("Error inserting committed batch photos:", dbErr?.message);
+          return NextResponse.json(
+            { error: "No se pudieron guardar las fotos en la base de datos." },
+            { status: 500 }
+          );
+        }
+        insertedPhotos = dbRows;
+      }
+
       return NextResponse.json({
         provider: "r2",
         uploads,
+        ...(insertedPhotos ? { insertedPhotos } : {}),
       });
     }
 
@@ -258,11 +306,38 @@ export async function POST(request: Request) {
       );
     }
 
+    let insertedPhoto: any = null;
+    if (shouldCommit && expectedSummitId && takenOn && serviceRoleKey) {
+      const { data: dbRow, error: dbErr } = await supabaseAdmin
+        .from("summit_photos")
+        .insert({
+          user_id: user.id,
+          summit_id: expectedSummitId,
+          storage_path: r2Result.storagePath,
+          public_url: r2Result.publicUrl,
+          file_size: optimized.fileSize,
+          taken_on: takenOn,
+          shot_at: shotAts[0] || new Date().toISOString(),
+        })
+        .select()
+        .single();
+      if (dbErr || !dbRow) {
+        await deleteR2Objects([r2Result.storagePath]).catch(() => {});
+        console.error("Error inserting committed photo:", dbErr?.message);
+        return NextResponse.json(
+          { error: "No se pudo guardar la foto en la base de datos." },
+          { status: 500 }
+        );
+      }
+      insertedPhoto = dbRow;
+    }
+
     return NextResponse.json({
       provider: "r2",
       publicUrl: r2Result.publicUrl,
       storagePath: r2Result.storagePath,
       fileSize: optimized.fileSize,
+      ...(insertedPhoto ? { insertedPhoto } : {}),
     });
   } catch (err: any) {
     if (err instanceof ImageValidationError) {
