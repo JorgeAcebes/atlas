@@ -396,10 +396,14 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       resetScrollLock();
       const tab = getTabFromPath(currentPath);
       let closingCollectiveMapOnSameTab = false;
+      let statsModeChangedOnClose = false;
       if (tab) {
         const closingStatsOnSameTab =
           isStatsHash(prevHash) &&
           !isStatsHash(window.location.hash) &&
+          tab === activeTabRef.current;
+        const stayingInStatsOnSameTab =
+          isStatsHash(window.location.hash) &&
           tab === activeTabRef.current;
         closingCollectiveMapOnSameTab =
           prevHash === "#mapa-colectivo" &&
@@ -412,6 +416,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
           const preservedMode = sharedModeRef.current;
           if (tab === "map") {
             const reconciledPath = preservedMode === "peaks" ? "/picos" : "/";
+            statsModeChangedOnClose = currentPath !== reconciledPath;
             if (currentPath !== reconciledPath) {
               window.history.replaceState(null, "", reconciledPath);
             }
@@ -427,6 +432,8 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
             window.history.replaceState(null, "", url.toString());
             lastPathRef.current = url.pathname;
           }
+        } else if (stayingInStatsOnSameTab) {
+          // Preserve sharedMode and sharedExperiencesMode while navigating back inside Stats
         } else {
           let detectedMode: ChallengeMode | null = null;
           if (currentPath === "/picos") {
@@ -459,7 +466,7 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const savedY = historyScrollPositions.current.get(currentKey) ?? 0;
+      const savedY = statsModeChangedOnClose ? 0 : (historyScrollPositions.current.get(currentKey) ?? 0);
       const shouldRestoreScroll =
         !closingCollectiveMapOnSameTab && (!window.location.hash || window.location.hash === "#");
       requestAnimationFrame(() => {
@@ -488,6 +495,10 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       if (typeof window !== "undefined") {
         localStorage.setItem("myExperiencesMode", active.toString());
         if (activeTabRef.current === "social") {
+          if (isStatsHash(window.location.hash)) {
+            lastHashRef.current = window.location.hash;
+            return;
+          }
           const url = new URL(window.location.href);
           if (active && sharedModeRef.current === "countries") {
             url.searchParams.set("view", "experiences");
@@ -663,9 +674,13 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
         localStorage.setItem("ranking_mode", newMode);
         const currentTab = activeTabRef.current || getTabFromPath(window.location.pathname) || "map";
         const statsHash = isStatsHash(window.location.hash) ? window.location.hash : "";
+        if (statsHash) {
+          lastHashRef.current = statsHash;
+          return;
+        }
         if (currentTab === "map") {
           const newPath = newMode === "peaks" ? "/picos" : "/";
-          window.history.replaceState(null, "", `${newPath}${statsHash}`);
+          window.history.replaceState(null, "", newPath);
           lastPathRef.current = newPath;
         } else {
           const url = new URL(window.location.href);
@@ -675,14 +690,10 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
           } else if (newMode === "peaks") {
             url.searchParams.delete("view");
           }
-          url.hash = statsHash;
+          url.hash = "";
           window.history.replaceState(null, "", url.toString());
         }
-        if (statsHash) {
-          lastHashRef.current = statsHash;
-        } else {
-          resetScrollToTop(false);
-        }
+        resetScrollToTop(false);
       }
     },
     [resetScrollToTop]

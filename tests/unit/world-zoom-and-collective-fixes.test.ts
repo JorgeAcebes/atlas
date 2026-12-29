@@ -214,6 +214,10 @@ describe("CollectiveMap horizontal fullscreen mode & resolver wiring", () => {
     const collectiveCss = readFile("components/maps/collective-map.css");
 
     expect(collective).toContain("CollectiveFullscreenControl");
+    expect(collective).toContain("computeCollectiveMinZoom");
+    expect(collective).toContain("computeCoverMinZoom");
+    expect(collective).toContain("isFullscreen && width > height");
+    expect(collective).toContain("useCoverMinZoom");
     expect(collective).toContain("screen.orientation");
     expect(collective).toContain('lock("landscape")');
     expect(collective).toContain("collective-map-overlay--fullscreen");
@@ -225,5 +229,23 @@ describe("CollectiveMap horizontal fullscreen mode & resolver wiring", () => {
     expect(collectiveCss).toContain(".collective-map-overlay--fullscreen .collective-map-header");
     expect(collectiveCss).toContain(".collective-map-overlay:fullscreen .collective-map-header");
     expect(collectiveCss).toContain("@media (max-height: 540px)");
+  });
+
+  it("prevents sub-pixel white seams between Leaflet raster tiles at fractional zoom", () => {
+    const mapsCss = readFile("styles/maps.css");
+    expect(mapsCss).toContain("outline: 1px solid transparent;");
+    expect(mapsCss).toContain("256.5px");
+  });
+
+  it("clusters collective experiences into compact dots below EXPERIENCE_ICON_REVEAL_ZOOM with collective CSS specificity", () => {
+    const collective = readFile("components/collective-map.tsx");
+    const mapsCss = readFile("styles/maps.css");
+
+    expect(collective).toContain("clusterExperienceRecords");
+    expect(collective).toContain("EXPERIENCE_ICON_REVEAL_ZOOM");
+    expect(collective).toContain("getExperienceClusterIcon");
+    expect(collective).toContain("showDotForSingle");
+    expect(mapsCss).toContain(".collective-map-overlay.mode-countries .summit-pin--experience-cluster");
+    expect(mapsCss).toContain(".collective-map-overlay .experience-cluster-hitbox:hover .summit-pin--experience-cluster");
   });
 });

@@ -604,7 +604,9 @@ export function SummitTracker({
   useEffect(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname;
-      if (path === "/" || path === "/picos") localStorage.setItem("last_map_path", path);
+      if (path === "/" || path === "/picos") {
+        localStorage.setItem("last_map_path", currentMode === "peaks" ? "/picos" : "/");
+      }
       localStorage.setItem("ranking_mode", currentMode);
     }
   }, [currentMode]);

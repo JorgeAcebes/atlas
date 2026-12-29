@@ -35,8 +35,17 @@ import {
   WORLD_TILE_BOUNDS,
   WORLD_WEST_LNG,
   computeContainMinZoom,
+  computeCoverMinZoom,
 } from "@/lib/leaflet-bounds";
-import { getCollectivePeakMarkerIcon, getExperienceIcon } from "@/lib/leaflet-icons";
+import {
+  EXPERIENCE_ICON_REVEAL_ZOOM,
+  clusterExperienceRecords,
+} from "@/lib/experience-clustering";
+import {
+  getCollectivePeakMarkerIcon,
+  getExperienceClusterIcon,
+  getExperienceIcon,
+} from "@/lib/leaflet-icons";
 import { createTileRetryHandlers, MapZoomListener, safeCloseTooltip } from "./maps/map-lifecycle";
 import { CollectiveVisitorsPanel, type SelectedCollectiveSummit } from "./maps/collective-visitors-panel";
 import { ExperiencesToggleControl } from "./maps/experiences-toggle-control";
@@ -63,7 +72,13 @@ type Props = {
 
 const peakEntries = Object.values(peakByCode);
 
-function CollectiveWorldBoundsGuard() {
+function computeCollectiveMinZoom(width: number, height: number, isFullscreen: boolean): number {
+  return isFullscreen && width > height
+    ? computeContainMinZoom(width, height)
+    : computeCoverMinZoom(width, height);
+}
+
+function CollectiveWorldBoundsGuard({ isFullscreen }: { isFullscreen: boolean }) {
   const map = useMap();
 
   useEffect(() => {
@@ -76,7 +91,7 @@ function CollectiveWorldBoundsGuard() {
 
       isSyncing = true;
       try {
-        const minZ = computeContainMinZoom(W, H);
+        const minZ = computeCollectiveMinZoom(W, H, isFullscreen);
         if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
           map.setMinZoom(minZ);
         }
@@ -159,7 +174,7 @@ function CollectiveWorldBoundsGuard() {
       map.off("resize", syncBounds);
       map.off("dragstart", clampDragOffsetLimit);
     };
-  }, [map]);
+  }, [map, isFullscreen]);
 
   return null;
 }
@@ -192,14 +207,14 @@ function CollectiveFullscreenControl({
   }, []);
 
   const syncMapSize = useCallback(
-    (refit = false) => {
+    (refit = false, targetFullscreen = isFullscreen) => {
       cancelPendingResize();
       const apply = () => {
         try {
           map.invalidateSize({ animate: false, pan: false });
           const { x: W, y: H } = map.getSize();
           if (W > 0 && H > 0) {
-            const minZ = computeContainMinZoom(W, H);
+            const minZ = computeCollectiveMinZoom(W, H, targetFullscreen);
             map.setMinZoom(minZ);
             if (refit) {
               const targetLat = W / H > 1 ? 16 : 12;
@@ -222,7 +237,7 @@ function CollectiveFullscreenControl({
         }, 120);
       });
     },
-    [map, cancelPendingResize]
+    [map, cancelPendingResize, isFullscreen]
   );
 
   const exitFullscreen = useCallback(() => {
@@ -240,7 +255,7 @@ function CollectiveFullscreenControl({
     } catch {
       /* ignore */
     }
-    syncMapSize(false);
+    syncMapSize(false, false);
   }, [onFullscreenChange, syncMapSize]);
 
   useEffect(() => {
@@ -283,7 +298,7 @@ function CollectiveFullscreenControl({
         /* ignore */
       }
     }
-    syncMapSize(true);
+    syncMapSize(true, true);
   }, [overlayRef, onFullscreenChange, syncMapSize]);
 
   const toggleFullscreen = useCallback(
@@ -317,7 +332,7 @@ function CollectiveFullscreenControl({
         } catch {
           /* ignore */
         }
-        syncMapSize(false);
+        syncMapSize(false, false);
       }
     };
 
@@ -382,33 +397,33 @@ function CollectiveMarkers({
   onSelectSummit: (summit: SelectedCollectiveSummit) => void;
 }) {
   const map = useMap();
-  const [bounds, setBounds] = useState<L.LatLngBounds | null>(() => {
+  const [viewport, setViewport] = useState<{ zoom: number; bounds: L.LatLngBounds | null }>(() => {
     try {
-      return map.getBounds();
+      return { zoom: map.getZoom() || 2, bounds: map.getBounds() };
     } catch {
-      return null;
+      return { zoom: 2, bounds: null };
     }
   });
 
-  const syncBounds = useCallback(() => {
+  const syncViewport = useCallback(() => {
     try {
-      setBounds(map.getBounds());
+      setViewport({ zoom: map.getZoom() || 2, bounds: map.getBounds() });
     } catch {
       /* ignore */
     }
   }, [map]);
 
   useMapEvents({
-    zoomend: syncBounds,
-    moveend: syncBounds,
+    zoomend: syncViewport,
+    moveend: syncViewport,
   });
 
   const visiblePeaks = useMemo(() => {
     if (!isPeaks) return [];
-    if (!bounds) return uniquePeaks;
-    const padded = bounds.pad(0.25);
+    if (!viewport.bounds) return uniquePeaks;
+    const padded = viewport.bounds.pad(0.25);
     return uniquePeaks.filter((p) => padded.contains(p.coordinates));
-  }, [isPeaks, uniquePeaks, bounds]);
+  }, [isPeaks, uniquePeaks, viewport.bounds]);
 
   const visibleExperiences = useMemo(() => {
     if (isPeaks || !showExperiences) return [];
@@ -419,10 +434,32 @@ function CollectiveMarkers({
         Number.isFinite(m.lat) &&
         Number.isFinite(m.lng)
     );
-    if (!bounds) return finite;
-    const padded = bounds.pad(0.25);
-    return finite.filter((m) => padded.contains([m.lat, m.lng]));
-  }, [isPeaks, showExperiences, experienceMarkers, bounds]);
+    const inBounds = viewport.bounds
+      ? finite.filter((m) => viewport.bounds!.pad(0.25).contains([m.lat, m.lng]))
+      : finite;
+    if (inBounds.length === 0) return [];
+    try {
+      return clusterExperienceRecords(
+        inBounds,
+        (lat, lng) => map.project([lat, lng], viewport.zoom),
+        { zoom: viewport.zoom, maxClusterZoom: 13 }
+      );
+    } catch {
+      return inBounds.map((m, idx) => ({
+        id: `exp-${m.id || idx}`,
+        lat: m.lat,
+        lng: m.lng,
+        count: 1,
+        records: [m],
+        bounds: [
+          [m.lat, m.lng],
+          [m.lat, m.lng],
+        ] as [[number, number], [number, number]],
+      }));
+    }
+  }, [isPeaks, showExperiences, experienceMarkers, viewport.bounds, viewport.zoom, map]);
+
+  const showDotForSingle = viewport.zoom < EXPERIENCE_ICON_REVEAL_ZOOM;
 
   return (
     <>
@@ -491,40 +528,100 @@ function CollectiveMarkers({
         );
       })}
 
-      {visibleExperiences.map((marker) => {
-        const iconName = marker.resolvedIconName || "star";
-        const expName = marker.resolvedName || marker.location_name || "Experiencia";
+      {visibleExperiences.map((cluster) => {
+        if (cluster.count === 1) {
+          const marker = cluster.records[0];
+          const iconName = marker.resolvedIconName || "star";
+          const expName = marker.resolvedName || marker.location_name || "Experiencia";
+
+          return (
+            <Marker
+              key={cluster.id}
+              position={[marker.lat, marker.lng]}
+              icon={showDotForSingle ? getExperienceClusterIcon(1) : getExperienceIcon(iconName)}
+              zIndexOffset={1000}
+              eventHandlers={{
+                click: () => {
+                  const expRecordId = marker.experience_id
+                    ? marker.sub_item_id
+                      ? `${marker.experience_id}::${marker.sub_item_id}`
+                      : marker.experience_id
+                    : marker.id;
+                  onSelectSummit({
+                    id: expRecordId,
+                    name: expName,
+                    visitors: [
+                      {
+                        id: marker.user_id,
+                        username: marker.profiles?.username || "",
+                        avatar: marker.profiles?.avatar_url || "",
+                      },
+                    ],
+                    isExperience: true,
+                  });
+                },
+              }}
+            >
+              <Tooltip direction="top" offset={[0, showDotForSingle ? -10 : -16]} className="summit-tooltip tooltip-done">
+                {marker.profiles?.username ? `${marker.profiles.username} - ${expName}` : expName}
+              </Tooltip>
+            </Marker>
+          );
+        }
 
         return (
           <Marker
-            key={marker.id}
-            position={[marker.lat, marker.lng]}
-            icon={getExperienceIcon(iconName)}
-            zIndexOffset={1000}
+            key={cluster.id}
+            position={[cluster.lat, cluster.lng]}
+            icon={getExperienceClusterIcon(cluster.count)}
+            zIndexOffset={1100}
+            title={`${cluster.count} experiencias en esta zona`}
             eventHandlers={{
               click: () => {
-                const expRecordId = marker.experience_id
-                  ? marker.sub_item_id
-                    ? `${marker.experience_id}::${marker.sub_item_id}`
-                    : marker.experience_id
-                  : marker.id;
-                onSelectSummit({
-                  id: expRecordId,
-                  name: expName,
-                  visitors: [
-                    {
-                      id: marker.user_id,
-                      username: marker.profiles?.username || "",
-                      avatar: marker.profiles?.avatar_url || "",
-                    },
-                  ],
-                  isExperience: true,
+                const latSpan = Math.abs(cluster.bounds[1][0] - cluster.bounds[0][0]);
+                const lngSpan = Math.abs(cluster.bounds[1][1] - cluster.bounds[0][1]);
+                if (latSpan < 0.002 && lngSpan < 0.002) {
+                  if (map.getZoom() >= 13) {
+                    const first = cluster.records[0];
+                    const expName = first.resolvedName || first.location_name || "Experiencia";
+                    const expRecordId = first.experience_id
+                      ? first.sub_item_id
+                        ? `${first.experience_id}::${first.sub_item_id}`
+                        : first.experience_id
+                      : first.id;
+                    const seenVisitors = new Set<string>();
+                    const visitors: { id: string; username: string; avatar: string }[] = [];
+                    for (const rec of cluster.records) {
+                      if (!seenVisitors.has(rec.user_id)) {
+                        seenVisitors.add(rec.user_id);
+                        visitors.push({
+                          id: rec.user_id,
+                          username: rec.profiles?.username || "",
+                          avatar: rec.profiles?.avatar_url || "",
+                        });
+                      }
+                    }
+                    onSelectSummit({
+                      id: expRecordId,
+                      name: expName,
+                      visitors,
+                      isExperience: true,
+                    });
+                  } else {
+                    map.setView([cluster.lat, cluster.lng], 14, { animate: true });
+                  }
+                  return;
+                }
+                map.fitBounds(cluster.bounds, {
+                  padding: [64, 64],
+                  maxZoom: Math.min(15, Math.max(Math.round(map.getZoom()) + 3, 7)),
+                  animate: true,
                 });
               },
             }}
           >
-            <Tooltip direction="top" offset={[0, -16]} className="summit-tooltip tooltip-done">
-              {marker.profiles?.username ? `${marker.profiles.username} - ${expName}` : expName}
+            <Tooltip direction="top" offset={[0, -10]} className="summit-tooltip tooltip-done">
+              {`${cluster.count} experiencias en esta zona`}
             </Tooltip>
           </Marker>
         );
@@ -1190,7 +1287,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             maxBounds={isPeaks ? [[26.0, -19.8], [47.5, 11.0]] : WORLD_MAX_BOUNDS}
             maxBoundsViscosity={isPeaks ? 0.5 : 1.0}
           >
-            {!isPeaks && <CollectiveWorldBoundsGuard />}
+            {!isPeaks && <CollectiveWorldBoundsGuard isFullscreen={isFullscreen} />}
             {!isPeaks && (
               <CollectiveFullscreenControl
                 overlayRef={overlayRef}
@@ -1201,7 +1298,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             )}
             <MapZoomListener onInteractionStart={clearHoverState} />
             <SweepOverlay searchedId={searchedId} layerRefs={layerRefs} />
-            {isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} />}
+            {isPeaks ? <FitSpain persistSessionState={false} /> : <FitWorld persistSessionState={false} useCoverMinZoom />}
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

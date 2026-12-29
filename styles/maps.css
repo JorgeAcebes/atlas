@@ -427,6 +427,13 @@ body.world-map-fullscreen .bottom-nav {
 .leaflet-tile {
   will-change: auto;
   backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  outline: 1px solid transparent;
+}
+
+.leaflet-container .leaflet-tile-pane .leaflet-tile-container img.leaflet-tile {
+  width: 256.5px !important;
+  height: 256.5px !important;
 }
 
 .leaflet-control-attribution {
@@ -730,9 +737,26 @@ body.world-map-fullscreen .bottom-nav {
   transform: scale(1) !important;
 }
 
+.collective-map-overlay.mode-countries .summit-pin--experience-cluster,
+.collective-map-overlay .summit-pin--experience-cluster,
+.collective-map-overlay .map[data-zoom] .summit-pin--experience-cluster {
+  opacity: 0.95 !important;
+  pointer-events: none !important;
+  transform: scale(1) !important;
+  background: #cba6f7 !important;
+  border: 1.5px solid #181825 !important;
+  box-shadow: 0 0 0 2px rgba(203, 166, 247, 0.38), 0 1px 4px rgba(0, 0, 0, 0.35) !important;
+}
+
 .experience-cluster-hitbox:hover .summit-pin--experience-cluster,
 .mode-experiences .experience-cluster-hitbox:hover .summit-pin--experience-cluster,
 .mode-experiences .map[data-zoom] .experience-cluster-hitbox:hover .summit-pin--experience-cluster {
+  opacity: 1 !important;
+  transform: scale(1.35) !important;
+}
+
+.collective-map-overlay .experience-cluster-hitbox:hover .summit-pin--experience-cluster,
+.collective-map-overlay .map[data-zoom] .experience-cluster-hitbox:hover .summit-pin--experience-cluster {
   opacity: 1 !important;
   transform: scale(1.35) !important;
 }

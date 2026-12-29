@@ -239,7 +239,7 @@ describe("Limites de zoom en móvil, sin animación inicial, Stats, swipe en lis
     expect(bounds).toContain("computeContainMinZoom");
     expect(bounds).toContain("computeCoverMinZoom");
     expect(bounds).toContain("computeRawFitZoom");
-    expect(bounds).toContain("containMinZoom");
+    expect(bounds).toContain("computeContainMinZoom");
     expect(mapsCss).toContain("background: #aad3df;");
     expect(mapsCss).toContain("background-color: #aad3df;");
   });
@@ -485,8 +485,9 @@ describe("Fricción adaptativa móvil, carga fiable de tiles, transición instan
     const shell = readFile("components/app-tabs-shell.tsx");
     expect(shell).toContain("isStatsHash");
     expect(shell).toContain("closingStatsOnSameTab");
-    expect(shell).toContain("`${newPath}${statsHash}`");
-    expect(shell).toContain("url.hash = statsHash;");
+    expect(shell).toContain("stayingInStatsOnSameTab");
+    expect(shell).toMatch(/if\s*\(statsHash\)\s*\{\s*lastHashRef\.current = statsHash;\s*return;\s*\}/);
+    expect(shell).toMatch(/if\s*\(isStatsHash\(window\.location\.hash\)\)\s*\{\s*lastHashRef\.current = window\.location\.hash;\s*return;\s*\}/);
   });
 
   it("FitSpain y MapActiveSynchronizer centran inicialmente en la península ibérica sin empujar al sur por maxBounds", () => {

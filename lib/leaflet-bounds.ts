@@ -63,9 +63,11 @@ export function computeRawFitZoom(
 export function FitWorld({
   isActive,
   persistSessionState = true,
+  useCoverMinZoom = false,
 }: {
   isActive?: boolean;
   persistSessionState?: boolean;
+  useCoverMinZoom?: boolean;
 }) {
   const map = useMap();
   const hasFittedRef = useRef(false);
@@ -85,8 +87,10 @@ export function FitWorld({
 
         const width = container.clientWidth;
         const height = container.clientHeight;
-        const containMinZoom = computeContainMinZoom(width, height);
-        map.setMinZoom(containMinZoom);
+        const minZoom = useCoverMinZoom
+          ? computeCoverMinZoom(width, height)
+          : computeContainMinZoom(width, height);
+        map.setMinZoom(minZoom);
         map.setMaxBounds(WORLD_MAX_BOUNDS);
 
         if (persistSessionState && typeof window !== "undefined" && window.location.hash.startsWith("#panel=")) {
@@ -95,7 +99,7 @@ export function FitWorld({
             if (saved) {
               const { zoom, center } = JSON.parse(saved);
               if (Number.isFinite(zoom) && Number.isFinite(center?.lat) && Number.isFinite(center?.lng)) {
-                map.setView(center, Math.max(containMinZoom, zoom), { animate: false });
+                map.setView(center, Math.max(minZoom, zoom), { animate: false });
                 map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
                 return;
               }
@@ -130,10 +134,10 @@ export function FitWorld({
             : computeRawFitZoom(width, height, -70, 80, 0, 0);
         const targetZoom =
           aspectRatio > 1
-            ? Math.max(containMinZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
-            : containMinZoom;
+            ? Math.max(minZoom, Math.min(3, Math.max(2, Math.floor(rawFittedZoom) + 1)))
+            : minZoom;
         const targetLat = aspectRatio > 1 ? (targetZoom >= 3 ? 22 : 24) : 12;
-        map.setView([targetLat, WORLD_CENTER_LNG], Math.max(containMinZoom, targetZoom), { animate: false });
+        map.setView([targetLat, WORLD_CENTER_LNG], Math.max(minZoom, targetZoom), { animate: false });
         map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
       } else if (attempts < 20) {
         attempts++;
