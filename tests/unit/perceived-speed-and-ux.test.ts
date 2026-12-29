@@ -484,8 +484,9 @@ describe("Fricción adaptativa móvil, carga fiable de tiles, transición instan
     const shell = readFile("components/app-tabs-shell.tsx");
     expect(shell).toContain("isStatsHash");
     expect(shell).toContain("closingStatsOnSameTab");
-    expect(shell).toContain("`${newPath}${statsHash}`");
-    expect(shell).toContain("url.hash = statsHash;");
+    expect(shell).toContain("stayingInStatsOnSameTab");
+    expect(shell).toMatch(/if\s*\(statsHash\)\s*\{\s*lastHashRef\.current = statsHash;\s*return;\s*\}/);
+    expect(shell).toMatch(/if\s*\(isStatsHash\(window\.location\.hash\)\)\s*\{\s*lastHashRef\.current = window\.location\.hash;\s*return;\s*\}/);
   });
 
   it("FitSpain y MapActiveSynchronizer centran inicialmente en la península ibérica sin empujar al sur por maxBounds", () => {
