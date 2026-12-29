@@ -46,7 +46,12 @@ import {
   getExperienceClusterIcon,
   getExperienceIcon,
 } from "@/lib/leaflet-icons";
-import { createTileRetryHandlers, MapZoomListener, safeCloseTooltip } from "./maps/map-lifecycle";
+import {
+  AntimeridianTileMask,
+  createTileRetryHandlers,
+  MapZoomListener,
+  safeCloseTooltip,
+} from "./maps/map-lifecycle";
 import { CollectiveVisitorsPanel, type SelectedCollectiveSummit } from "./maps/collective-visitors-panel";
 import { ExperiencesToggleControl } from "./maps/experiences-toggle-control";
 import { useAuth } from "./auth-context";
@@ -86,11 +91,12 @@ function CollectiveWorldBoundsGuard({ isFullscreen }: { isFullscreen: boolean })
 
     const syncBounds = () => {
       if (isSyncing) return;
-      const { x: W, y: H } = map.getSize();
-      if (W <= 0 || H <= 0) return;
-
       isSyncing = true;
       try {
+        map.invalidateSize({ animate: false, pan: false });
+        const { x: W, y: H } = map.getSize();
+        if (W <= 0 || H <= 0) return;
+
         const minZ = computeCollectiveMinZoom(W, H, isFullscreen);
         if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
           map.setMinZoom(minZ);
@@ -194,6 +200,7 @@ function CollectiveFullscreenControl({
   const controlRef = useRef<HTMLDivElement>(null);
   const resizeRafRef = useRef<number | null>(null);
   const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLandscapeRefitRef = useRef(false);
 
   const cancelPendingResize = useCallback(() => {
     if (resizeRafRef.current !== null) {
@@ -217,8 +224,13 @@ function CollectiveFullscreenControl({
             const minZ = computeCollectiveMinZoom(W, H, targetFullscreen);
             map.setMinZoom(minZ);
             if (refit) {
-              const targetLat = W / H > 1 ? 16 : 12;
-              map.setView([targetLat, WORLD_CENTER_LNG], minZ, { animate: false });
+              if (targetFullscreen && W > H) {
+                pendingLandscapeRefitRef.current = false;
+                map.setView([16, WORLD_CENTER_LNG], minZ, { animate: false });
+              } else {
+                const targetLat = W / H > 1 ? 16 : 12;
+                map.setView([targetLat, WORLD_CENTER_LNG], minZ, { animate: false });
+              }
             } else if (map.getZoom() < minZ - 1e-4) {
               map.setView(map.getCenter(), minZ, { animate: false });
             }
@@ -241,6 +253,7 @@ function CollectiveFullscreenControl({
   );
 
   const exitFullscreen = useCallback(() => {
+    pendingLandscapeRefitRef.current = false;
     onFullscreenChange(false);
     try {
       const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
@@ -267,6 +280,7 @@ function CollectiveFullscreenControl({
 
   const enterFullscreen = useCallback(() => {
     const container = overlayRef.current;
+    pendingLandscapeRefitRef.current = true;
     onFullscreenChange(true);
     if (container && typeof container.requestFullscreen === "function") {
       void container
@@ -277,14 +291,20 @@ function CollectiveFullscreenControl({
               lock?: (mode: string) => Promise<void>;
             } | undefined;
             if (orientation && typeof orientation.lock === "function") {
-              void orientation.lock("landscape").catch(() => {});
+              void orientation
+                .lock("landscape")
+                .catch(() => {})
+                .finally(() => syncMapSize(true, true));
+              return;
             }
           } catch {
             /* ignore */
           }
+          syncMapSize(true, true);
         })
         .catch(() => {
           /* Fallback CSS fullscreen remains active */
+          syncMapSize(true, true);
         });
     } else {
       try {
@@ -292,7 +312,11 @@ function CollectiveFullscreenControl({
           lock?: (mode: string) => Promise<void>;
         } | undefined;
         if (orientation && typeof orientation.lock === "function") {
-          void orientation.lock("landscape").catch(() => {});
+          void orientation
+            .lock("landscape")
+            .catch(() => {})
+            .finally(() => syncMapSize(true, true));
+          return;
         }
       } catch {
         /* ignore */
@@ -324,7 +348,10 @@ function CollectiveFullscreenControl({
 
   useEffect(() => {
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && isFullscreen) {
+      if (document.fullscreenElement && isFullscreen) {
+        syncMapSize(pendingLandscapeRefitRef.current, true);
+      } else if (!document.fullscreenElement && isFullscreen) {
+        pendingLandscapeRefitRef.current = false;
         onFullscreenChange(false);
         try {
           const orientation = screen.orientation as unknown as { unlock?: () => void } | undefined;
@@ -336,11 +363,25 @@ function CollectiveFullscreenControl({
       }
     };
 
+    const handleOrientationOrResize = () => {
+      if (!isFullscreen) return;
+      const { x: W, y: H } = map.getSize();
+      if (pendingLandscapeRefitRef.current && W > H) {
+        syncMapSize(true, true);
+      } else {
+        syncMapSize(false, true);
+      }
+    };
+
     document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("orientationchange", handleOrientationOrResize);
+    window.addEventListener("resize", handleOrientationOrResize);
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("orientationchange", handleOrientationOrResize);
+      window.removeEventListener("resize", handleOrientationOrResize);
     };
-  }, [isFullscreen, onFullscreenChange, syncMapSize]);
+  }, [map, isFullscreen, onFullscreenChange, syncMapSize]);
 
   useEffect(() => {
     return () => {
@@ -1288,6 +1329,7 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
             maxBoundsViscosity={isPeaks ? 0.5 : 1.0}
           >
             {!isPeaks && <CollectiveWorldBoundsGuard isFullscreen={isFullscreen} />}
+            {!isPeaks && <AntimeridianTileMask />}
             {!isPeaks && (
               <CollectiveFullscreenControl
                 overlayRef={overlayRef}

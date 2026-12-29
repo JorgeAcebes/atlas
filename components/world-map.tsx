@@ -36,6 +36,7 @@ import {
 } from "@/lib/experience-clustering";
 import { getExperienceClusterIcon, getExperienceIcon, getWorldMarkerIcons } from "@/lib/leaflet-icons";
 import {
+  AntimeridianTileMask,
   createTileRetryHandlers,
   HoverHighlightBridge,
   MapActiveSynchronizer,
@@ -1291,6 +1292,7 @@ export const WorldMap = memo(function WorldMap({
       maxBoundsViscosity={1.0}
     >
       <WorldVerticalBoundsGuard />
+      <AntimeridianTileMask />
       <FitWorld isActive={isActive} />
       <MapInvalidator panelOpen={panelOpen} isActive={isActive} />
       <MapActiveSynchronizer isActive={isActive} />

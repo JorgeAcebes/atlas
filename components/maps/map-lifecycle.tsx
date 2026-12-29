@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type React from "react";
 import L from "leaflet";
 import { useMap, useMapEvents } from "react-leaflet";
+import { WORLD_WEST_LNG } from "@/lib/leaflet-bounds";
 
 export function safeCloseTooltip(layer: any): void {
   try {
@@ -536,5 +537,48 @@ export function MapClickListener({
       }
     },
   });
+  return null;
+}
+
+/**
+ * Masks the OpenStreetMap raster tile slice west of WORLD_WEST_LNG (-168.5°) with the
+ * ocean background color so Russia's eastern Chukotka peninsula (already rendered intact
+ * on the right edge via fixAntimeridian) never appears as a duplicate uncolored sliver
+ * on the left side next to Alaska. Mounted in a dedicated pane between tilePane (200)
+ * and overlayPane (400) so GeoJSON polygons remain visible and interactive above it.
+ */
+export function AntimeridianTileMask() {
+  const map = useMap();
+
+  useEffect(() => {
+    const paneName = "antimeridianMaskPane";
+    if (!map.getPane(paneName)) {
+      const pane = map.createPane(paneName);
+      pane.style.zIndex = "250";
+      pane.style.pointerEvents = "none";
+    }
+
+    const maskRenderer = L.svg({ pane: paneName });
+    const mask = L.rectangle(
+      [
+        [-85.05112878, -540],
+        [85.05112878, WORLD_WEST_LNG],
+      ],
+      {
+        pane: paneName,
+        renderer: maskRenderer,
+        fillColor: "#aad3df",
+        fillOpacity: 1,
+        stroke: false,
+        interactive: false,
+        bubblingMouseEvents: false,
+      }
+    ).addTo(map);
+
+    return () => {
+      mask.remove();
+    };
+  }, [map]);
+
   return null;
 }
