@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import {
+  checkDistributedRateLimit,
   geocodingClientRateLimiter,
   getClientIp,
+  getRateLimitAdminClient,
   throttleNominatim,
 } from "@/lib/rate-limit";
 
@@ -34,7 +36,13 @@ export async function GET(request: Request) {
     const type = searchParams.get("type") || "search";
 
     const ip = getClientIp(request);
-    const rateCheck = geocodingClientRateLimiter.check(ip);
+    const rateCheck = await checkDistributedRateLimit(
+      geocodingClientRateLimiter,
+      `geo:${ip}`,
+      1,
+      1,
+      getRateLimitAdminClient()
+    );
     if (!rateCheck.success) {
       return NextResponse.json(
         { error: "Demasiadas peticiones de búsqueda. Por favor, espera un momento." },

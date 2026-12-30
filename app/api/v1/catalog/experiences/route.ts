@@ -14,7 +14,7 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   const baseUrl = getAppBaseUrl(request);
-  const rateCheck = checkApiRateLimit(request);
+  const rateCheck = await checkApiRateLimit(request);
   if (!rateCheck.ok) return rateCheck.response;
 
   try {

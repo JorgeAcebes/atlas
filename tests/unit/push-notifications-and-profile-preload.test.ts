@@ -234,10 +234,10 @@ describe("Web Push Notifications & ProfileSettings Preload", () => {
     expect(topbarSrc).toContain('import("@/components/profile-settings")');
   });
 
-  it("public/sw.js bumps CACHE_VERSION = 'v17' and registers push + notificationclick + message listeners", () => {
+  it("public/sw.js bumps CACHE_VERSION = 'v18' and registers push + notificationclick + message listeners", () => {
     const swSrc = fs.readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain('CACHE_VERSION = "v17"');
-    expect(swSrc).toContain('CACHE_NAME = "atlas-cache-v17"');
+    expect(swSrc).toContain('CACHE_VERSION = "v18"');
+    expect(swSrc).toContain('CACHE_NAME = "atlas-cache-v18"');
     expect(swSrc).toContain('self.addEventListener("push"');
     expect(swSrc).toContain('self.addEventListener("notificationclick"');
     expect(swSrc).toContain('CLEAR_USER_CACHES');

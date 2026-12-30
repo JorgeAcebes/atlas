@@ -70,6 +70,7 @@ export async function fetchCombinedFeed(
   }
 
   const ascents = (ascRes.data || []).filter((a: any) => {
+    if (!a.profiles) return false;
     if (a.profiles?.is_test) return false;
     const summitIdLower = (a.summit_id || "").toLowerCase();
     if (summitIdLower.startsWith("region-")) return false;
@@ -78,6 +79,7 @@ export async function fetchCombinedFeed(
   });
 
   const expRecords = (expRes.data || []).filter((e: any) => {
+    if (!e.profiles) return false;
     if (e.profiles?.is_test) return false;
     if (!e.achieved_on || isUnknownDate(e.achieved_on)) return false;
     return true;

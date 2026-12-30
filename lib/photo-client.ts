@@ -12,6 +12,7 @@ export interface UploadPhotoResult {
   storagePath: string;
   fileSize: number;
   insertedPhoto?: any;
+  updatedPhoto?: any;
 }
 
 function getPhotoBasePrefix(): string {
@@ -125,8 +126,9 @@ export async function uploadPhotoBlob(options: {
     takenOn: string;
     shotAt?: string;
   };
+  replacePhotoId?: string;
 }): Promise<UploadPhotoResult> {
-  const { blob, fileName, summitId, session, commit } = options;
+  const { blob, fileName, summitId, session, commit, replacePhotoId } = options;
 
   if (!session?.access_token) {
     throw new Error("Sesión no disponible para subir la foto.");
@@ -136,6 +138,7 @@ export async function uploadPhotoBlob(options: {
   formData.append("file", blob, fileName);
   formData.append("fileName", fileName);
   if (summitId) formData.append("summitId", summitId);
+  if (replacePhotoId) formData.append("replacePhotoId", replacePhotoId);
   if (commit) {
     formData.append("commit", "true");
     formData.append("expectedSummitId", commit.expectedSummitId);
@@ -165,6 +168,7 @@ export async function uploadPhotoBlob(options: {
       storagePath: data.storagePath,
       fileSize: data.fileSize || blob.size,
       ...(data.insertedPhoto ? { insertedPhoto: data.insertedPhoto } : {}),
+      ...(data.updatedPhoto ? { updatedPhoto: data.updatedPhoto } : {}),
     };
   }
 

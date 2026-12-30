@@ -271,7 +271,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
           <Terminal size={18} style={{ color: "var(--pine, #245f52)" }} />
           <h2
             style={{
-              fontFamily: "'Playfair Display', Georgia, serif",
+              fontFamily: "var(--font-display)",
               fontSize: "1.25rem",
               margin: 0,
               color: "var(--ink, #18342d)",
@@ -330,7 +330,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{
-                      fontFamily: "'DM Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       fontSize: "0.8rem",
                       color: "var(--pine, #245f52)",
                       textDecoration: "underline",
@@ -386,7 +386,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
             <KeyRound size={18} style={{ color: "var(--pine, #245f52)" }} />
             <h2
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-display)",
                 fontSize: "1.25rem",
                 margin: 0,
                 color: "var(--ink, #18342d)",
@@ -398,7 +398,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
           {profile?.username && (
             <span
               style={{
-                fontFamily: "'DM Mono', monospace",
+                fontFamily: "var(--font-mono)",
                 fontSize: "0.78rem",
                 color: "var(--pine, #245f52)",
                 background: "rgba(36, 95, 82, 0.08)",
@@ -602,7 +602,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                 >
                   <code
                     style={{
-                      fontFamily: "'DM Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       fontSize: "0.83rem",
                       wordBreak: "break-all",
                     }}
@@ -666,7 +666,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                           <strong style={{ fontSize: "0.92rem" }}>{k.name}</strong>
                           <code
                             style={{
-                              fontFamily: "'DM Mono', monospace",
+                              fontFamily: "var(--font-mono)",
                               fontSize: "0.78rem",
                               color: "var(--muted, #62716b)",
                             }}
@@ -748,7 +748,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
       >
         <h2
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-display)",
             fontSize: "1.25rem",
             margin: "0 0 0.75rem",
             color: "var(--ink, #18342d)",
@@ -810,7 +810,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
               background: "#132924",
               color: "#eaf2ef",
               borderRadius: "10px",
-              fontFamily: "'DM Mono', monospace",
+              fontFamily: "var(--font-mono)",
               fontSize: "0.78rem",
               lineHeight: 1.55,
               overflowX: "auto",

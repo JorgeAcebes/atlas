@@ -239,7 +239,7 @@ export function ProfileView({
               <span style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--pine)" }}>{initial}</span>
             )}
           </div>
-          <h2 style={{ fontFamily: "Playfair Display, serif", fontSize: "1.4rem", margin: "0 0 8px", color: "var(--ink)" }}>
+          <h2 style={{ fontFamily: "var(--font-display)", fontSize: "1.4rem", margin: "0 0 8px", color: "var(--ink)" }}>
             @{username}
           </h2>
           <p style={{ fontSize: "14px", margin: 0, opacity: 0.8 }}>Cargando perfil…</p>

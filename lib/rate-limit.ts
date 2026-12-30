@@ -1,6 +1,7 @@
 /**
  * Rate limiting & client IP extraction utilities for API endpoints.
  */
+import { createClient } from "@supabase/supabase-js";
 
 export interface RateLimitResult {
   success: boolean;
@@ -176,9 +177,39 @@ export const photoResizeRateLimiter = new RateLimiter({
   max: 120,
 });
 
+let cachedRateLimitAdmin: any = null;
+let cachedRateLimitSig = "";
+
+/**
+ * Returns a lazy singleton service-role Supabase client for distributed RPC rate limiting,
+ * or null when env vars are missing (e.g. unit tests / local builds without secrets).
+ */
+export function getRateLimitAdminClient(): any {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return null;
+  const sig = `${url}:${key.length}`;
+  if (cachedRateLimitAdmin && cachedRateLimitSig === sig) return cachedRateLimitAdmin;
+  cachedRateLimitAdmin = createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  cachedRateLimitSig = sig;
+  return cachedRateLimitAdmin;
+}
+
 export const geocodingClientRateLimiter = new RateLimiter({
   windowMs: 1000,
   max: 1,
+});
+
+export const mediaSessionRateLimiter = new RateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+});
+
+export const photoDeleteRateLimiter = new RateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
 });
 
 let lastNominatimTimestamp = 0;

@@ -20,3 +20,8 @@ A nivel mundial, existen discrepancias entre el número de estados miembros de l
 ## Consecuencias
 - **Positivas**: Representación fiel de la geografía física frente a la administrativa; total compatibilidad con mapas TopoJSON.
 - **Negativas**: El código debe siempre distinguir entre total de demarcaciones (52) y cumbres físicas únicas (47).
+
+## Convención de Identificadores (Por qué se mantiene así)
+- **Separación de espacios de nombres (`country-` frente a picos)**: Todos los países llevan el prefijo `country-` (por ejemplo, Granada país es `country-gd`), mientras que los picos usan su identificador propio sin prefijo (por ejemplo, el techo de Granada / Mulhacén es `granada`). Esto evita colisiones entre picos y países homónimos.
+- **ID compartido en las 5 cumbres compartidas**: Las dos provincias de cada techo compartido utilizan exactamente el mismo `id` en `data/peaks.ts` (`gorbea`, `cerredo`, `penalara`, `trevinca`, `moncayo`). Así, registrar `penalara` desde Segovia cuenta automáticamente también para Madrid como una única cumbre física sobre 47.
+- **Compatibilidad y estado en producción**: Se mantiene intencionadamente la resolución actual en SQL (`get_user_ranking`, `get_collective_summits`) y `StatsModal` sin reescrituras innecesarias, ya que en producción (verificado en Supabase el 2026-12-30) todas las filas de `ascents` utilizan IDs canónicos (`0` alias antiguos rotos).

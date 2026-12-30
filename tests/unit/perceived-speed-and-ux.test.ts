@@ -91,8 +91,8 @@ describe("Percepción instantánea de fotos en el feed y Service Worker v14", ()
     expect(preloader).toContain("img.decode()");
     expect(preloader).toContain("seedPhotoServiceWorkerCache");
 
-    expect(sw).toContain('CACHE_VERSION = "v17"');
-    expect(sw).toContain('CACHE_NAME = "atlas-cache-v17"');
+    expect(sw).toContain('CACHE_VERSION = "v18"');
+    expect(sw).toContain('CACHE_NAME = "atlas-cache-v18"');
     expect(sw).toContain("MAX_PHOTO_CACHE_ENTRIES = 250");
     expect(sw).toContain("MAX_TILE_CACHE_ENTRIES = 600");
   });

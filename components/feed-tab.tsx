@@ -2,6 +2,7 @@
 
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { compareFeedRecords, areFeedItemsConnected } from "@/lib/feed-sort";
 import { fetchCombinedFeed } from "@/lib/feed-fetcher";
@@ -191,6 +192,8 @@ export function FeedTab({
       (!globalCachedFeedItems && !getStoredFeedItems()) ||
       (globalCachedFeedItems ? globalCachedFeedItems.length === 0 : false)
   );
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -206,6 +209,7 @@ export function FeedTab({
     const handlePrefetched = () => {
       if (globalCachedFeedItems && globalCachedFeedItems.length > 0) {
         setFeedItems(globalCachedFeedItems);
+        setFeedError(null);
       }
       setLoading(false);
     };
@@ -217,6 +221,7 @@ export function FeedTab({
       globalCachedFollowingKey = "";
       globalFollowingFeedLastFetched = 0;
       setFeedItems([]);
+      setFeedError(null);
       setFollowingFeedItems(null);
       setFollowingLoading(false);
       setVisibleLimit(PAGE_SIZE);
@@ -274,7 +279,7 @@ export function FeedTab({
         if (result.error) {
           console.error("Error fetching feed:", result.error);
           if (!ignore && (!globalCachedFeedItems || globalCachedFeedItems.length === 0)) {
-            setFeedItems([{ type: "error", notes: result.error, id: "error-1" }]);
+            setFeedError(result.error);
           }
           if (!ignore) setLoading(false);
           return;
@@ -295,6 +300,7 @@ export function FeedTab({
         }
 
         if (!ignore) {
+          setFeedError(null);
           setFeedItems(result.items);
           setLoading(false);
         }
@@ -315,7 +321,7 @@ export function FeedTab({
       ignore = true;
       if (timer) clearTimeout(timer);
     };
-  }, [isActive]);
+  }, [isActive, retryNonce]);
 
   const followingKey = useMemo(
     () => `${session?.user?.id || ""}:${[...(followingUserIds || [])].sort().join(",")}`,
@@ -495,6 +501,78 @@ export function FeedTab({
     <div className="feed-container">
       {loading || (followingOnly && followingLoading && followingFeedItems === null) ? (
         <AtlasLoader label="Cargando novedades…" />
+      ) : feedError && feedItems.length === 0 ? (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            padding: "3rem 1.5rem",
+            gap: "0.9rem",
+          }}
+        >
+          <div
+            style={{
+              width: "72px",
+              height: "72px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(163, 79, 61, 0.1)",
+              borderRadius: "50%",
+              color: "var(--danger, #a34f3d)",
+            }}
+          >
+            <AlertCircle size={36} strokeWidth={2} aria-hidden="true" />
+          </div>
+          <h2
+            style={{
+              fontFamily: "var(--font-display, Georgia, serif)",
+              fontSize: "1.35rem",
+              fontWeight: 700,
+              margin: 0,
+              color: "var(--ink)",
+            }}
+          >
+            No hemos podido cargar la actividad
+          </h2>
+          <p
+            style={{
+              fontSize: "0.9rem",
+              lineHeight: 1.5,
+              margin: 0,
+              maxWidth: "340px",
+              color: "var(--muted)",
+            }}
+          >
+            Comprueba tu conexión e inténtalo de nuevo. Tus registros siguen guardados.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              globalFeedLastFetched = 0;
+              setFeedError(null);
+              setLoading(true);
+              setRetryNonce((n) => n + 1);
+            }}
+            style={{
+              marginTop: "0.25rem",
+              background: "var(--pine)",
+              color: experiencesMode ? "#11111b" : "#ffffff",
+              border: "none",
+              borderRadius: "var(--radius, 3px)",
+              padding: "9px 20px",
+              fontSize: "0.875rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Reintentar
+          </button>
+        </div>
       ) : visibleFeedItems.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
           {searchQuery.trim() ? (

@@ -36,7 +36,12 @@ import {
 import { toAbsoluteDisplayUrl } from "@/lib/api-http";
 import { runInBackground } from "@/lib/background";
 import { isPushConfigured, notifyFollowersOfNewPost } from "@/lib/push-notifications";
-import type { AuthenticatedApiContext } from "@/lib/api-auth";
+import { createServiceRoleClient, type AuthenticatedApiContext } from "@/lib/api-auth";
+
+function getServiceAdminClient(auth: AuthenticatedApiContext) {
+  if (auth.authType === "api_key") return auth.supabase;
+  return createServiceRoleClient() || auth.supabase;
+}
 
 export const MAX_PHOTOS_PER_RECORD = 4;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -950,8 +955,9 @@ export async function upsertUserRecord(
     }
 
     if (!isWishlist && isPushConfigured()) {
+      const pushAdminClient = getServiceAdminClient(auth);
       runInBackground(() =>
-        notifyFollowersOfNewPost(auth.supabase, {
+        notifyFollowersOfNewPost(pushAdminClient, {
           actorUserId: auth.userId,
           itemKind: "experience",
           itemId: target.baseId,
@@ -966,7 +972,26 @@ export async function upsertUserRecord(
 
   // Country or Peak ascent
   let existingAscentBefore: any = null;
-  if (!isWishlist) {
+  if (isWishlist) {
+    const { data: existingCompleted } = await auth.supabase
+      .from("ascents")
+      .select("id")
+      .eq("user_id", auth.userId)
+      .eq("summit_id", target.baseId)
+      .eq("achieved_on", achievedOn)
+      .eq("is_wishlist", false)
+      .maybeSingle();
+
+    if (existingCompleted) {
+      throw new AtlasServiceError({
+        status: 409,
+        code: "already_completed",
+        title: "Registro ya completado",
+        detail: `Ya existe un registro completado para ${target.title} en la fecha ${achievedOn}.`,
+        resolution: "Elimina o edita el registro existente, o indica otra fecha para la lista de deseos.",
+      });
+    }
+  } else {
     const { data: existingRow } = await auth.supabase
       .from("ascents")
       .select("id")
@@ -1014,8 +1039,9 @@ export async function upsertUserRecord(
       .match({ user_id: auth.userId, summit_id: target.baseId, is_wishlist: true });
 
     if (!existingAscentBefore && isPushConfigured()) {
+      const pushAdminClient = getServiceAdminClient(auth);
       runInBackground(() =>
-        notifyFollowersOfNewPost(auth.supabase, {
+        notifyFollowersOfNewPost(pushAdminClient, {
           actorUserId: auth.userId,
           itemKind: target.itemType,
           itemId: target.baseId,
@@ -1265,7 +1291,8 @@ export async function uploadUserPhotoBuffer(
     throw err;
   }
 
-  const storageCheck = await checkStorageLimit(optimized.fileSize, auth.supabase);
+  const adminClient = getServiceAdminClient(auth);
+  const storageCheck = await checkStorageLimit(optimized.fileSize, adminClient);
   if (!storageCheck.allowed) {
     throw new AtlasServiceError({
       status: 507,
@@ -1298,7 +1325,7 @@ export async function uploadUserPhotoBuffer(
     contentType: optimized.contentType,
   });
 
-  const { data: insertedPhoto, error: dbError } = await auth.supabase
+  const { data: insertedPhoto, error: dbError } = await adminClient
     .from("summit_photos")
     .insert({
       user_id: auth.userId,
@@ -1315,6 +1342,18 @@ export async function uploadUserPhotoBuffer(
 
   if (dbError || !insertedPhoto) {
     await deleteR2Object(r2Result.storagePath).catch(() => {});
+    if (
+      dbError?.code === "P0001" &&
+      String(dbError?.message || "").includes("Maximum of 4 photos")
+    ) {
+      throw new AtlasServiceError({
+        status: 409,
+        code: "photo_limit_exceeded",
+        title: "Límite de fotos por registro alcanzado",
+        detail: `Este registro (${target.expectedSummitId} · ${takenOn}) ya tiene el máximo de ${MAX_PHOTOS_PER_RECORD} fotos.`,
+        resolution: "Elimina alguna foto existente de este registro o elige otra fecha.",
+      });
+    }
     throw new AtlasServiceError({
       status: 500,
       code: "database_error",
@@ -1499,7 +1538,8 @@ export async function createPhotoUploadIntent(
     });
   }
 
-  const storageCheck = await checkStorageLimit(fileSize, auth.supabase);
+  const adminClient = getServiceAdminClient(auth);
+  const storageCheck = await checkStorageLimit(fileSize, adminClient);
   if (!storageCheck.allowed) {
     throw new AtlasServiceError({
       status: 507,
@@ -1535,7 +1575,7 @@ export async function createPhotoUploadIntent(
 
   // Record pending intent reservation in DB (best-effort when running against minimal unit mocks)
   try {
-    await auth.supabase.from("upload_intents").insert({
+    await adminClient.from("upload_intents").insert({
       id: jti,
       user_id: auth.userId,
       staging_path: stagingPath,
@@ -1618,10 +1658,11 @@ export async function confirmPhotoUploadIntent(
       ? payload.storagePath.slice("staging/".length)
       : payload.storagePath);
 
+  const adminClient = getServiceAdminClient(auth);
   // Atomic single-use claim on upload_intents when available
   if (payload.jti) {
     try {
-      const claimRes = await auth.supabase
+      const claimRes = await adminClient
         .from("upload_intents")
         .update({ status: "confirming" })
         .eq("id", payload.jti)
@@ -1633,7 +1674,7 @@ export async function confirmPhotoUploadIntent(
       // Only treat null as conflict if the table actually exists and returned no error
       if (!claimRes?.error && claimRes?.data === null) {
         // Check whether a row existed in another state (prevents false positive on minimal mocks)
-        const existingIntent = await auth.supabase
+        const existingIntent = await adminClient
           .from("upload_intents")
           .select("status")
           .eq("id", payload.jti)
@@ -1749,7 +1790,7 @@ export async function confirmPhotoUploadIntent(
     });
   }
 
-  const storageCheck = await checkStorageLimit(optimized.fileSize, auth.supabase);
+  const storageCheck = await checkStorageLimit(optimized.fileSize, adminClient);
   if (!storageCheck.allowed) {
     await deleteR2Object(finalStoragePath).catch(() => {});
     throw new AtlasServiceError({
@@ -1761,7 +1802,7 @@ export async function confirmPhotoUploadIntent(
     });
   }
 
-  const { data: insertedPhoto, error: dbError } = await auth.supabase
+  const { data: insertedPhoto, error: dbError } = await adminClient
     .from("summit_photos")
     .insert({
       user_id: auth.userId,
@@ -1787,6 +1828,17 @@ export async function confirmPhotoUploadIntent(
       });
     }
     await deleteR2Object(finalStoragePath).catch(() => {});
+    if (
+      dbError?.code === "P0001" &&
+      String(dbError?.message || "").includes("Maximum of 4 photos")
+    ) {
+      throw new AtlasServiceError({
+        status: 409,
+        code: "photo_limit_exceeded",
+        title: "Límite de fotos por registro alcanzado",
+        detail: `Este registro ya alcanzó el máximo de ${MAX_PHOTOS_PER_RECORD} fotos.`,
+      });
+    }
     throw new AtlasServiceError({
       status: 500,
       code: "database_error",
@@ -1797,7 +1849,7 @@ export async function confirmPhotoUploadIntent(
 
   if (payload.jti) {
     try {
-      await auth.supabase
+      await adminClient
         .from("upload_intents")
         .update({ status: "confirmed" })
         .eq("id", payload.jti);

@@ -6,7 +6,7 @@ export function OPTIONS() {
 }
 
 export async function GET(request: Request) {
-  const rateCheck = checkApiRateLimit(request);
+  const rateCheck = await checkApiRateLimit(request);
   if (!rateCheck.ok) return rateCheck.response;
 
   const { searchParams } = new URL(request.url);

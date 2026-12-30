@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#245f52" />
+  <title>Atlas · Sin conexión</title>
+  <style>
+    :root {
+      --a-ink: #18342d;
+      --a-pine: #245f52;
+      --a-sage: #5c9b7d;
+      --a-paper: #faf8f1;
+      --a-sand: #f0eadc;
+      --a-line: #dce4da;
+      --a-muted: #62716b;
+      --a-danger: #a34f3d;
+      --a-btn-text: #ffffff;
+    }
+
+    html.mode-countries {
+      --a-ink: #2a1f3d;
+      --a-pine: #5b3a8c;
+      --a-sage: #9570c7;
+      --a-paper: #faf8fc;
+      --a-sand: #f0e8f4;
+      --a-line: #ddd4e8;
+      --a-muted: #6b5f7a;
+      --a-danger: #a34f3d;
+      --a-btn-text: #ffffff;
+    }
+
+    html.mode-experiences {
+      --a-ink: #f5f3fa;
+      --a-pine: #cba6f7;
+      --a-sage: #a6adc8;
+      --a-paper: #11111b;
+      --a-sand: #181825;
+      --a-line: #313244;
+      --a-muted: #a6adc8;
+      --a-danger: #f38ba8;
+      --a-btn-text: #11111b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      background: var(--a-paper);
+      color: var(--a-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.15rem;
+    }
+
+    .art {
+      width: 168px;
+      height: 144px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @keyframes trailDraw {
+      0%   { stroke-dashoffset: 120; }
+      65%  { stroke-dashoffset: 0; }
+      100% { stroke-dashoffset: 0; }
+    }
+
+    @keyframes pinFloat {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-7px); }
+    }
+
+    @keyframes mapBreathe {
+      0%, 100% { transform: scaleY(1); }
+      50%      { transform: scaleY(0.95) skewX(1.2deg); }
+    }
+
+    @keyframes xPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.45; transform: scale(1.18); }
+    }
+
+    .origami-wrap {
+      transform-origin: 70px 70px;
+      animation: mapBreathe 4.2s ease-in-out infinite;
+    }
+
+    .map-trail {
+      stroke-dasharray: 5 4;
+      animation: trailDraw 3.8s ease-in-out infinite;
+    }
+
+    .map-pin {
+      animation: pinFloat 2.1s ease-in-out infinite;
+    }
+
+    .map-x {
+      transform-origin: 102px 62px;
+      animation: xPulse 2s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .origami-wrap,
+      .map-trail,
+      .map-pin,
+      .map-x {
+        animation: none;
+      }
+    }
+
+    h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.7rem;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--a-ink);
+    }
+
+    p {
+      margin: 0;
+      font-size: 0.94rem;
+      line-height: 1.5;
+      color: var(--a-muted);
+      max-width: 320px;
+    }
+
+    button {
+      margin-top: 0.35rem;
+      background: var(--a-pine);
+      color: var(--a-btn-text);
+      border: none;
+      border-radius: 3px;
+      padding: 0.7rem 1.5rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.18s ease;
+    }
+
+    button:hover {
+      opacity: 0.9;
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("last_active_mode");
+        var exp = localStorage.getItem("myExperiencesMode") === "true";
+        var root = document.documentElement;
+        if (exp && mode !== "peaks") {
+          root.classList.add("mode-experiences");
+        } else if (mode === "countries") {
+          root.classList.add("mode-countries");
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <main class="card">
+    <div class="art" aria-hidden="true">
+      <svg viewBox="0 0 140 120" width="164" height="140" fill="none">
+        <g class="origami-wrap">
+          <polygon points="22,42 54,32 54,88 22,98" fill="var(--a-sand)" stroke="var(--a-pine)" stroke-width="1.8" stroke-linejoin="round" />
+          <polygon points="54,32 86,42 86,98 54,88" fill="var(--a-paper)" stroke="var(--a-pine)" stroke-width="1.8" stroke-linejoin="round" />
+          <polygon points="86,42 118,32 118,88 86,98" fill="var(--a-sand)" stroke="var(--a-pine)" stroke-width="1.8" stroke-linejoin="round" />
+          <path class="map-trail" d="M32 82 Q 46 58, 60 66 T 82 56 T 101 62" stroke="var(--a-pine)" stroke-width="2.2" stroke-linecap="round" fill="none" />
+          <circle cx="32" cy="82" r="3" fill="var(--a-sage)" />
+          <g class="map-x">
+            <line x1="97" y1="57" x2="107" y2="67" stroke="var(--a-danger)" stroke-width="2.4" stroke-linecap="round" />
+            <line x1="107" y1="57" x2="97" y2="67" stroke="var(--a-danger)" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+        </g>
+        <g class="map-pin">
+          <path d="M102 49c0 0-8-8.5-8-14a8 8 0 1 1 16 0c0 5.5-8 14-8 14Z" fill="var(--a-danger)" stroke="var(--a-paper)" stroke-width="1.5" />
+          <circle cx="102" cy="35" r="2.8" fill="var(--a-paper)" />
+        </g>
+      </svg>
+    </div>
+
+    <h1>El mapa se ha doblado</h1>
+    <p>
+      Sin conexión no podemos desplegar tus coordenadas. En cuanto vuelva la cobertura, Atlas se recargará automáticamente.
+    </p>
+    <button type="button" onclick="window.location.reload()">Reintentar</button>
+  </main>
+
+  <script>
+    window.addEventListener("online", function () {
+      window.location.reload();
+    });
+  </script>
+</body>
+</html>

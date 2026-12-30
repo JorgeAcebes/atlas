@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Camera, X } from "lucide-react";
 import { getLocationInfo } from "@/lib/stats-utils";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { preloadLightboxPhoto } from "@/lib/image-preloader";
 import type { StatsMode } from "@/components/stats-modal";
 
 const PhotoLightbox = dynamic(
@@ -130,6 +131,14 @@ export function StatsGalleryModal({
                       type="button"
                       className="stats-gallery-item"
                       onClick={() => onOpenLightbox(idx)}
+                      onMouseEnter={() => {
+                        const fullUrl = getPhotoDisplayUrl(photo.public_url || photo.url, photo.storage_path);
+                        if (fullUrl) void preloadLightboxPhoto(fullUrl);
+                      }}
+                      onTouchStart={() => {
+                        const fullUrl = getPhotoDisplayUrl(photo.public_url || photo.url, photo.storage_path);
+                        if (fullUrl) void preloadLightboxPhoto(fullUrl);
+                      }}
                       aria-label={`Ver foto de ${loc.name}`}
                     >
                       <img

@@ -45,6 +45,7 @@ import {
   MapZoomListener,
   safeCloseTooltip,
 } from "./maps/map-lifecycle";
+import { WorldBoundsGuard } from "./maps/world-bounds-guard";
 import { MapSearchControl, type SearchItem } from "./map-search";
 import { LocationSearch } from "./location-search";
 import { SweepOverlay } from "./sweep-overlay";
@@ -56,104 +57,7 @@ if (typeof window !== "undefined") {
 }
 
 function WorldVerticalBoundsGuard() {
-  const map = useMap();
-
-  useEffect(() => {
-    let isSyncing = false;
-
-    const syncBounds = () => {
-      if (isSyncing) return;
-      const { x: W, y: H } = map.getSize();
-      if (W <= 0 || H <= 0) return;
-
-      isSyncing = true;
-      try {
-        const minZ = computeContainMinZoom(W, H);
-        if (Math.abs(map.getMinZoom() - minZ) > 1e-4) {
-          map.setMinZoom(minZ);
-        }
-        map.setMaxBounds(WORLD_MAX_BOUNDS);
-        if (map.getZoom() < minZ - 1e-4) {
-          map.setView(map.getCenter(), minZ, { animate: false });
-        }
-        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
-      } finally {
-        isSyncing = false;
-      }
-    };
-
-    const clampDuringZoom = () => {
-      if (isSyncing) return;
-      isSyncing = true;
-      try {
-        map.panInsideBounds(WORLD_MAX_BOUNDS, { animate: false });
-      } finally {
-        isSyncing = false;
-      }
-    };
-
-    const clampDragOffsetLimit = () => {
-      const dragging = map.dragging as unknown as { _offsetLimit?: L.Bounds | null };
-      const limit = dragging?._offsetLimit;
-      if (!limit?.min || !limit?.max) return;
-
-      const { x: W, y: H } = map.getSize();
-      const z = map.getZoom();
-      const southY = map.project([WORLD_SOUTH_LAT, 0], z).y;
-      const northY = map.project([WORLD_NORTH_LAT, 0], z).y;
-      const worldWidth =
-        map.project([0, WORLD_EAST_LNG], z).x - map.project([0, WORLD_WEST_LNG], z).x;
-
-      const southContainerY = map.latLngToContainerPoint([WORLD_SOUTH_LAT, 0]).y;
-      const northContainerY = map.latLngToContainerPoint([WORLD_NORTH_LAT, 0]).y;
-      const strictMinY = Math.min(0, H - southContainerY);
-      const strictMaxY = Math.max(0, -northContainerY);
-      limit.min.y = Math.max(limit.min.y, strictMinY);
-      limit.max.y = Math.min(limit.max.y, strictMaxY);
-
-      const westContainerX = map.latLngToContainerPoint([0, WORLD_WEST_LNG]).x;
-      const eastContainerX = map.latLngToContainerPoint([0, WORLD_EAST_LNG]).x;
-      const strictMinX = Math.min(0, W - eastContainerX);
-      const strictMaxX = Math.max(0, -westContainerX);
-      limit.min.x = Math.max(limit.min.x, strictMinX);
-      limit.max.x = Math.min(limit.max.x, strictMaxX);
-
-      if (southY - northY <= H) {
-        limit.min.y = 0;
-        limit.max.y = 0;
-      }
-
-      if (worldWidth <= W) {
-        limit.min.x = 0;
-        limit.max.x = 0;
-      }
-    };
-
-    syncBounds();
-    map.on("zoom", clampDuringZoom);
-    map.on("zoomend", syncBounds);
-    map.on("resize", syncBounds);
-    map.on("dragstart", clampDragOffsetLimit);
-
-    let observer: ResizeObserver | null = null;
-    const container = map.getContainer();
-    if (typeof ResizeObserver !== "undefined" && container) {
-      observer = new ResizeObserver(() => {
-        syncBounds();
-      });
-      observer.observe(container);
-    }
-
-    return () => {
-      observer?.disconnect();
-      map.off("zoom", clampDuringZoom);
-      map.off("zoomend", syncBounds);
-      map.off("resize", syncBounds);
-      map.off("dragstart", clampDragOffsetLimit);
-    };
-  }, [map]);
-
-  return null;
+  return <WorldBoundsGuard computeMinZoom={computeContainMinZoom} />;
 }
 
 type Props = {

@@ -15,7 +15,12 @@ import {
   extractCookieValue,
   verifyMediaAuthCookie,
 } from "@/lib/media-auth";
-import { getClientIp, photoResizeRateLimiter } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  photoResizeRateLimiter,
+} from "@/lib/rate-limit";
 
 const ALLOWED_THUMB_WIDTHS = new Set([160, 400, 800]);
 const UUID_REGEX =
@@ -86,7 +91,7 @@ async function authorizePhotoAccess(
   storageKey: string
 ): Promise<
   | { allowed: true; cacheMode: "avatar" | "public" | "private" }
-  | { allowed: false; status: 403 }
+  | { allowed: false; status: 403 | 503 }
 > {
   if (isAvatarKey(storageKey)) {
     return { allowed: true, cacheMode: "avatar" };
@@ -95,12 +100,12 @@ async function authorizePhotoAccess(
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!supabaseUrl || !serviceRoleKey) {
-    return { allowed: true, cacheMode: "public" };
+    return { allowed: false, status: 503 };
   }
 
   const ownerId = storageKey.split("/")[0] || "";
   if (!UUID_REGEX.test(ownerId)) {
-    return { allowed: true, cacheMode: "public" };
+    return { allowed: false, status: 403 };
   }
 
   const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
@@ -116,8 +121,11 @@ async function authorizePhotoAccess(
       .eq("id", ownerId)
       .maybeSingle();
 
-    if (error || !ownerProfile) {
-      return { allowed: true, cacheMode: "private" };
+    if (error) {
+      return { allowed: false, status: 503 };
+    }
+    if (!ownerProfile) {
+      return { allowed: false, status: 403 };
     }
 
     privacy = {
@@ -265,7 +273,14 @@ export async function GET(
       if (hasExtraParams) {
         return new NextResponse("Invalid query parameters", { status: 400 });
       }
-      const rate = photoResizeRateLimiter.check(getClientIp(request));
+      const ip = getClientIp(request);
+      const rate = await checkDistributedRateLimit(
+        photoResizeRateLimiter,
+        `resize:${ip}`,
+        60,
+        120,
+        getRateLimitAdminClient()
+      );
       if (!rate.success) {
         return new NextResponse("Too Many Requests", {
           status: 429,
@@ -279,7 +294,7 @@ export async function GET(
     // Enforce profile/follower access control before serving any object
     const access = await authorizePhotoAccess(request, keysToTry[0]);
     if (!access.allowed) {
-      return new NextResponse("Forbidden", {
+      return new NextResponse(access.status === 503 ? "Service Unavailable" : "Forbidden", {
         status: access.status,
         headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" },
       });

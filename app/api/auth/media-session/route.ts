@@ -4,6 +4,12 @@ import {
   MEDIA_AUTH_COOKIE_NAME,
   signMediaAuthCookie,
 } from "@/lib/media-auth";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  mediaSessionRateLimiter,
+} from "@/lib/rate-limit";
 
 const MEDIA_COOKIE_TTL_SECONDS = 2 * 60 * 60; // 2 hours
 
@@ -14,6 +20,26 @@ function isSecureRequest(request: Request): boolean {
 }
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const rateCheck = await checkDistributedRateLimit(
+    mediaSessionRateLimiter,
+    `media-session:${ip}`,
+    60,
+    60,
+    getRateLimitAdminClient()
+  );
+  if (!rateCheck.success) {
+    return NextResponse.json(
+      { error: "Demasiadas peticiones. Espera unos segundos." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": Math.max(1, Math.ceil(rateCheck.resetMs / 1000)).toString(),
+        },
+      }
+    );
+  }
+
   const token = extractBearerToken(request);
   if (!token) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });

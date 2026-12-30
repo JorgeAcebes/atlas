@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { UserRoundCheck } from "lucide-react";
 import { peaks } from "@/data/peaks";
 import { getLocationInfo } from "@/lib/stats-utils";
+import { closeAllStatsHistory, pushStatsHistory } from "@/lib/modal-history";
 import { IconCollectiveMap } from "@/components/icons";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { useAuth } from "@/components/auth-context";
@@ -233,7 +234,7 @@ export function RankingTab({
         onSwitchMode={switchMode}
         onNavigate={onNavigate}
         onOpenStats={() => {
-          window.location.hash = "estadisticas";
+          pushStatsHistory("stats");
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
@@ -461,7 +462,7 @@ export function RankingTab({
         <ProfileSettings
           session={session}
           onClose={() => setProfileOpen(false)}
-          onProfileUpdate={() => refreshProfile()}
+          onProfileUpdate={() => refreshProfile(undefined, true)}
         />
       )}
       {statsOpen && (
@@ -489,14 +490,7 @@ export function RankingTab({
             }
           }}
           onClose={() => {
-            const hash = window.location.hash;
-            if (hash === "#lightbox") {
-              window.history.go(-3);
-            } else if (hash === "#galeria") {
-              window.history.go(-2);
-            } else if (hash === "#estadisticas") {
-              window.history.back();
-            }
+            closeAllStatsHistory();
             setStatsOpen(false);
           }}
           onGoToRecord={(summitId) => {

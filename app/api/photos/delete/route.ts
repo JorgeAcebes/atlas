@@ -2,9 +2,35 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { deleteR2Objects } from "@/lib/r2-storage";
 import { filterSafeUserOwnedPaths } from "@/lib/photo-security";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  photoDeleteRateLimiter,
+} from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rateCheck = await checkDistributedRateLimit(
+      photoDeleteRateLimiter,
+      `photo-delete:${ip}`,
+      60,
+      60,
+      getRateLimitAdminClient()
+    );
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Demasiadas peticiones. Espera unos segundos." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": Math.max(1, Math.ceil(rateCheck.resetMs / 1000)).toString(),
+          },
+        }
+      );
+    }
+
     const authHeader = request.headers.get("Authorization");
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });

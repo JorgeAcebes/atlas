@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
-import { apiRateLimiter, getClientIp, type RateLimitResult } from "@/lib/rate-limit";
+import {
+  apiRateLimiter,
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  type RateLimitResult,
+} from "@/lib/rate-limit";
 import type { ApiAuthFailure } from "@/lib/api-auth";
 
 export const API_CORS_HEADERS: Record<string, string> = {
@@ -134,15 +140,21 @@ export function toAbsoluteDisplayUrl(
   return displayUrl;
 }
 
-export function checkApiRateLimit(request: Request): {
+export async function checkApiRateLimit(request: Request): Promise<{
   ok: true;
   headers: Record<string, string>;
 } | {
   ok: false;
   response: NextResponse;
-} {
+}> {
   const ip = getClientIp(request);
-  const rate = apiRateLimiter.check(ip);
+  const rate = await checkDistributedRateLimit(
+    apiRateLimiter,
+    `api:${ip}`,
+    60,
+    120,
+    getRateLimitAdminClient()
+  );
   const headers = buildRateLimitHeaders(rate);
   if (!rate.success) {
     return {

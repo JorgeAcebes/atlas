@@ -39,6 +39,7 @@ description: Invariantes críticas de UI, feed, fechas, proporciones de picos/ex
      );
      const pCount = uniquePeakNames.size; // Siempre sobre 47
      ```
+   - **Convención intencionada de IDs (no refactorizar sin motivo)**: Los países usan prefijo `country-` (ej. `country-gd` para Granada país) y los picos no (ej. `granada` para el Mulhacén) para evitar colisiones homónimas; además las 5 cumbres compartidas usan el mismo `id` (`gorbea`, `cerredo`, `penalara`, `trevinca`, `moncayo`) para que registrar desde una provincia compute en ambas. Se conserva intencionadamente la resolución actual de SQL (`get_user_ranking`, `get_collective_summits`) y `StatsModal`, con `0` alias antiguos en producción (ver [`docs/decisions/0002-data-model-peaks-and-countries.md`](../../docs/decisions/0002-data-model-peaks-and-countries.md)).
 2. **Total de Experiencias Predefinidas**:
    - `cachedTotalCounts.experiences` **NUNCA** debe inicializarse en `0`; inicializar siempre con `predefinedCategories.reduce((acc, cat) => acc + cat.experiences.length, 0)`.
 3. **Completitud de Experiencias con Sub-items**:

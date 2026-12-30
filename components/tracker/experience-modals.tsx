@@ -231,7 +231,7 @@ export function ExperienceModals({
                                       padding: "12px 16px",
                                       background: "var(--background)",
                                       color: "var(--foreground)",
-                                      border: "1px solid var(--border)",
+                                      border: "1px solid var(--line)",
                                       borderRadius: "8px",
                                       fontWeight: 500,
                                       boxShadow: "0 2px 4px rgba(0,0,0,0.02)",
@@ -262,7 +262,7 @@ export function ExperienceModals({
                                 <div
                                   style={{
                                     padding: "14px",
-                                    border: "1px solid var(--border)",
+                                    border: "1px solid var(--line)",
                                     borderRadius: "10px",
                                     background: "var(--background)",
                                     boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
@@ -341,7 +341,7 @@ export function ExperienceModals({
               className="modal-header"
               style={{
                 padding: "20px 24px",
-                borderBottom: "1px solid var(--border)",
+                borderBottom: "1px solid var(--line)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -427,7 +427,7 @@ export function ExperienceModals({
                         alignItems: "center",
                         padding: "12px 16px",
                         background: "var(--background)",
-                        border: "1px solid var(--border)",
+                        border: "1px solid var(--line)",
                         borderRadius: 8,
                       }}
                     >
@@ -513,7 +513,7 @@ export function ExperienceModals({
               className="modal-header"
               style={{
                 padding: "20px 24px",
-                borderBottom: "1px solid var(--border)",
+                borderBottom: "1px solid var(--line)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -557,7 +557,7 @@ export function ExperienceModals({
                     width: "100%",
                     padding: "8px 12px",
                     borderRadius: 8,
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--line)",
                     background: "var(--background)",
                     color: "var(--foreground)",
                   }}
@@ -588,7 +588,7 @@ export function ExperienceModals({
                           borderRadius: 10,
                           border: isIconSelected
                             ? "2px solid var(--pine)"
-                            : "1px solid var(--border)",
+                            : "1px solid var(--line)",
                           background: isIconSelected ? "var(--surface)" : "var(--background)",
                           color: isIconSelected ? "var(--pine)" : "var(--foreground)",
                           cursor: "pointer",
@@ -622,7 +622,7 @@ export function ExperienceModals({
               className="modal-footer"
               style={{
                 padding: "20px 24px",
-                borderTop: "1px solid var(--border)",
+                borderTop: "1px solid var(--line)",
                 display: "flex",
                 gap: 8,
                 justifyContent: "space-between",
@@ -681,7 +681,7 @@ export function ExperienceModals({
               className="modal-header"
               style={{
                 padding: "20px 24px",
-                borderBottom: "1px solid var(--border)",
+                borderBottom: "1px solid var(--line)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -755,7 +755,7 @@ export function ExperienceModals({
               className="modal-header"
               style={{
                 padding: "20px 24px",
-                borderBottom: "1px solid var(--border)",
+                borderBottom: "1px solid var(--line)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -794,7 +794,7 @@ export function ExperienceModals({
                     width: "100%",
                     padding: "8px 12px",
                     borderRadius: 8,
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--line)",
                     background: "var(--background)",
                     color: "var(--foreground)",
                   }}
@@ -869,7 +869,7 @@ export function ExperienceModals({
                             flex: 1,
                             padding: "8px 12px",
                             borderRadius: 8,
-                            border: "1px solid var(--border)",
+                            border: "1px solid var(--line)",
                             background: "var(--background)",
                             color: "var(--foreground)",
                           }}
@@ -926,7 +926,7 @@ export function ExperienceModals({
               className="modal-footer"
               style={{
                 padding: "20px 24px",
-                borderTop: "1px solid var(--border)",
+                borderTop: "1px solid var(--line)",
                 display: "flex",
                 gap: 8,
                 justifyContent: "space-between",

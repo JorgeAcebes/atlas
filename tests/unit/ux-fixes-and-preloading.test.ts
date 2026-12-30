@@ -101,6 +101,7 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
 
   it("10. WorldMap supports full-world zoom-out with dynamic containMinZoom, WORLD_MAX_BOUNDS, and locked _offsetLimit", () => {
     const world = readFile("components/world-map.tsx");
+    const boundsGuard = readFile("components/maps/world-bounds-guard.tsx");
     const bounds = readFile("lib/leaflet-bounds.ts");
     expect(world).toContain('className="map map-world"');
     expect(world).toContain("computeContainMinZoom");
@@ -112,7 +113,7 @@ describe("UX, Stats Timeline, Papelera & Dark-Mode Map Fixes", () => {
     expect(world).toContain("worldCopyJump={false}");
     expect(world).toContain("zoomSnap={0}");
     expect(world).toContain("zoomDelta={0.5}");
-    expect(world).toContain("_offsetLimit");
+    expect(boundsGuard).toContain("_offsetLimit");
     expect(world).toContain("minZoom={0}");
     expect(world).toContain("minNativeZoom={1}");
     expect(world).toContain("noWrap={true}");

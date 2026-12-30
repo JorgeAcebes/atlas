@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 import { formatDate } from "@/lib/date-utils";
+import { closeSingleHashModal } from "@/lib/modal-history";
 import { IconClose, IconFolderMove, IconTrash } from "./tracker-icons";
 import type { Ascent, SelectedItem, SummitPhoto } from "./types";
 
@@ -24,6 +25,7 @@ interface PhotoModalsProps {
   activeSelected: SelectedItem | null;
   isReadOnly: boolean;
   saving: boolean;
+  recordOpen?: boolean;
   lightboxCaptionModalOpen: boolean;
   setLightboxCaptionModalOpen: (open: boolean) => void;
   lightboxNewCaption: string;
@@ -53,6 +55,7 @@ export function PhotoModals({
   activeSelected,
   isReadOnly,
   saving,
+  recordOpen = false,
   lightboxCaptionModalOpen,
   setLightboxCaptionModalOpen,
   lightboxNewCaption,
@@ -84,12 +87,12 @@ export function PhotoModals({
             onIndexChange={(idx) => {
               if (currentPhotoGroup[idx]) onIndexChange(currentPhotoGroup[idx]);
             }}
-            onClose={() => window.history.back()}
+            onClose={() => closeSingleHashModal("trackerLightbox")}
             title={activeSelected?.title || ""}
             canEdit={!isReadOnly && !lightboxPhoto.id?.startsWith("uploading-")}
             onEditPhoto={(photo) => {
               onOpenEditor(photo as any);
-              window.history.pushState(null, "", "#editor");
+              window.history.pushState({ trackerEditor: true }, "", "#editor");
             }}
             onEditCaption={(photo) => onOpenCaptionModal(photo as any)}
             onDeletePhoto={(photo) => onDeletePhoto(photo as any)}
@@ -201,7 +204,7 @@ export function PhotoModals({
         </>
       )}
 
-      {selectedPhotosForEdit.length > 0 && (
+      {selectedPhotosForEdit.length > 0 && !recordOpen && (
         <div className="photo-batch-bar" role="toolbar" aria-label="Acciones de fotos seleccionadas">
           <span className="photo-batch-count">
             <span className="hide-on-mobile">Seleccionadas: </span>
@@ -318,7 +321,7 @@ export function PhotoModals({
         <PhotoEditor
           imageUrl={editorPhoto.public_url}
           onSave={onSaveEditedPhoto}
-          onCancel={() => window.history.back()}
+          onCancel={() => closeSingleHashModal("trackerEditor", lightboxPhoto ? "#lightbox" : "")}
         />
       )}
     </>

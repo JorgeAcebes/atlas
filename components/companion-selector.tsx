@@ -322,7 +322,7 @@ export function CompanionSelector({
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
             style={{
-              backgroundColor: "var(--card-bg, #ffffff)",
+              backgroundColor: "var(--paper, #ffffff)",
               color: "var(--ink, #1f2937)",
               borderRadius: "14px",
               width: "100%",
@@ -333,7 +333,7 @@ export function CompanionSelector({
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.4)",
               overflow: "hidden",
               position: "relative",
-              border: "1px solid var(--border, #e5e7eb)",
+              border: "1px solid var(--line, #e5e7eb)",
               animation: "fadeScale 0.2s ease",
             }}
           >
@@ -341,11 +341,11 @@ export function CompanionSelector({
             <div
               style={{
                 padding: "16px 20px 14px",
-                borderBottom: "1px solid var(--border, #e5e7eb)",
+                borderBottom: "1px solid var(--line, #e5e7eb)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                backgroundColor: "var(--card-bg, #ffffff)",
+                backgroundColor: "var(--paper, #ffffff)",
               }}
             >
               <div>
@@ -354,7 +354,7 @@ export function CompanionSelector({
                     margin: 0,
                     fontSize: "17px",
                     fontWeight: 700,
-                    fontFamily: "var(--font-heading, serif)",
+                    fontFamily: "var(--font-display, serif)",
                     color: "var(--ink, #1f2937)",
                   }}
                 >
@@ -395,13 +395,13 @@ export function CompanionSelector({
             </div>
 
             {/* Search Input inside Modal */}
-            <div style={{ padding: "14px 20px 8px", backgroundColor: "var(--card-bg, #ffffff)" }}>
+            <div style={{ padding: "14px 20px 8px", backgroundColor: "var(--paper, #ffffff)" }}>
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: "8px",
-                  border: "1px solid var(--border, #d1d5db)",
+                  border: "1px solid var(--line, #d1d5db)",
                   borderRadius: "8px",
                   padding: "8px 12px",
                   backgroundColor: "var(--sand, #f8f7f4)",
@@ -454,7 +454,7 @@ export function CompanionSelector({
                 display: "flex",
                 flexDirection: "column",
                 gap: "6px",
-                backgroundColor: "var(--card-bg, #ffffff)",
+                backgroundColor: "var(--paper, #ffffff)",
               }}
             >
               {loading ? (
@@ -509,7 +509,7 @@ export function CompanionSelector({
                       }}
                       onMouseEnter={(e) => {
                         if (!isChecked && !isLimitReached) {
-                          e.currentTarget.style.backgroundColor = "rgba(0, 0, 0, 0.04)";
+                          e.currentTarget.style.backgroundColor = "color-mix(in srgb, var(--ink, #1f2937) 7%, transparent)";
                         }
                       }}
                       onMouseLeave={(e) => {
@@ -524,12 +524,12 @@ export function CompanionSelector({
                           width: "20px",
                           height: "20px",
                           borderRadius: "4px",
-                          border: isChecked ? "none" : "1.5px solid var(--border, #d1d5db)",
+                          border: isChecked ? "none" : "1.5px solid var(--line, #d1d5db)",
                           backgroundColor: isChecked ? "var(--pine, #2d5a43)" : "transparent",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          color: "#fff",
+                          color: "var(--paper, #ffffff)",
                           flexShrink: 0,
                         }}
                       >
@@ -543,7 +543,7 @@ export function CompanionSelector({
                           height: "32px",
                           borderRadius: "50%",
                           backgroundColor: "var(--pine, #2d5a43)",
-                          color: "#fff",
+                          color: "var(--paper, #ffffff)",
                           fontWeight: 700,
                           fontSize: "13px",
                           display: "flex",
@@ -585,7 +585,7 @@ export function CompanionSelector({
             <div
               style={{
                 padding: "12px 20px",
-                borderTop: "1px solid var(--border, #e5e7eb)",
+                borderTop: "1px solid var(--line, #e5e7eb)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "flex-end",
@@ -599,9 +599,9 @@ export function CompanionSelector({
                 style={{
                   padding: "8px 16px",
                   borderRadius: "6px",
-                  border: "1px solid var(--border, #d1d5db)",
-                  background: "#fff",
-                  color: "var(--muted, #6b7280)",
+                  border: "1px solid var(--line, #d1d5db)",
+                  background: "var(--paper, #ffffff)",
+                  color: "var(--ink, #1f2937)",
                   fontSize: "13px",
                   fontWeight: 600,
                   cursor: "pointer",
@@ -617,7 +617,7 @@ export function CompanionSelector({
                   borderRadius: "6px",
                   border: "none",
                   backgroundColor: "var(--pine, #2d5a43)",
-                  color: "#fff",
+                  color: "var(--paper, #ffffff)",
                   fontSize: "13px",
                   fontWeight: 600,
                   cursor: "pointer",

@@ -13,7 +13,7 @@ export default function NotFound() {
         textAlign: "center",
         background: "var(--paper, #faf8f1)",
         color: "var(--ink, #18342d)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-sans)",
       }}
     >
       <div
@@ -53,7 +53,7 @@ export default function NotFound() {
 
         <span
           style={{
-            fontFamily: "'DM Mono', monospace",
+            fontFamily: "var(--font-mono)",
             fontSize: "0.9rem",
             letterSpacing: "2px",
             color: "var(--sage, #5c9b7d)",
@@ -66,7 +66,7 @@ export default function NotFound() {
 
         <h1
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-display)",
             fontSize: "2.25rem",
             fontWeight: 700,
             lineHeight: 1.2,

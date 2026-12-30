@@ -483,7 +483,7 @@ function FeedItemCardInner({
                         fontWeight: "bold",
                         fontSize: "11px",
                         overflow: "hidden",
-                        border: "1.5px solid var(--card-bg, #fff)",
+                        border: "1.5px solid var(--paper, #fff)",
                         boxShadow: "0 1px 2px rgba(0,0,0,0.08)",
                       }}
                     >

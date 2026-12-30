@@ -23,7 +23,12 @@ import {
   upsertUserRecord,
 } from "@/lib/atlas-service";
 import { buildLlmsFullTxt, buildLlmsTxt } from "@/lib/llms-docs";
-import { getClientIp, mcpRateLimiter } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  mcpRateLimiter,
+} from "@/lib/rate-limit";
 import {
   MAX_DIRECT_BASE64_BYTES,
   MAX_PHOTO_UPLOAD_BYTES,
@@ -1017,7 +1022,8 @@ export async function handleMcpPost(
     );
   }
   const ip = getClientIp(request);
-  const rate = mcpRateLimiter.check(ip);
+  const rateAdmin = options?.supabaseAdminOverride ?? getRateLimitAdminClient();
+  const rate = await checkDistributedRateLimit(mcpRateLimiter, `mcp:${ip}`, 60, 120, rateAdmin);
   const rateHeaders = buildRateLimitHeaders(rate);
 
   if (!rate.success) {
@@ -1079,7 +1085,13 @@ export async function handleMcpPost(
     }
 
     for (let i = 1; i < parsedBody.length; i++) {
-      const extraRate = mcpRateLimiter.check(ip);
+      const extraRate = await checkDistributedRateLimit(
+        mcpRateLimiter,
+        `mcp:${ip}`,
+        60,
+        120,
+        rateAdmin
+      );
       if (!extraRate.success) {
         return jsonResponse(
           {
@@ -1096,18 +1108,18 @@ export async function handleMcpPost(
       }
     }
 
-    const responses = (
-      await Promise.all(
-        parsedBody.map((item) =>
-          processSingleRpcMessage(
-            item as JsonRpcRequest,
-            request,
-            baseUrl,
-            options?.supabaseAdminOverride
-          )
-        )
-      )
-    ).filter((r): r is JsonRpcResponse => r !== null);
+    const responses: JsonRpcResponse[] = [];
+    for (const item of parsedBody) {
+      const res = await processSingleRpcMessage(
+        item as JsonRpcRequest,
+        request,
+        baseUrl,
+        options?.supabaseAdminOverride
+      );
+      if (res !== null) {
+        responses.push(res);
+      }
+    }
 
     if (responses.length === 0) {
       return new NextResponse(null, {
@@ -1145,7 +1157,13 @@ export async function handleMcpGet(request: Request): Promise<NextResponse> {
     );
   }
   const ip = getClientIp(request);
-  const rate = mcpRateLimiter.check(ip);
+  const rate = await checkDistributedRateLimit(
+    mcpRateLimiter,
+    `mcp:${ip}`,
+    60,
+    120,
+    getRateLimitAdminClient()
+  );
   const rateHeaders = buildRateLimitHeaders(rate);
   if (!rate.success) {
     return jsonResponse(

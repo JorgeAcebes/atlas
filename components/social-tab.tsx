@@ -8,6 +8,7 @@ import { peaks } from "@/data/peaks";
 import { countries } from "@/data/countries";
 import { predefinedCategories } from "@/data/experiences";
 import { getLocationInfo } from "@/lib/stats-utils";
+import { closeAllStatsHistory, pushStatsHistory } from "@/lib/modal-history";
 import {
   countCompletedCountriesUnique,
   countCompletedPeaksUnique,
@@ -390,7 +391,7 @@ export function SocialTab({
         onSwitchMode={switchMode}
         onNavigate={onNavigate}
         onOpenStats={() => {
-          window.location.hash = "estadisticas";
+          pushStatsHistory("stats");
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
@@ -579,7 +580,7 @@ export function SocialTab({
         <ProfileSettings
           session={session}
           onClose={() => setProfileOpen(false)}
-          onProfileUpdate={() => refreshProfile()}
+          onProfileUpdate={() => refreshProfile(undefined, true)}
         />
       )}
       {statsOpen && (
@@ -615,14 +616,7 @@ export function SocialTab({
             onToggleExperiences?.(active);
           }}
           onClose={() => {
-            const hash = window.location.hash;
-            if (hash === "#lightbox") {
-              window.history.go(-3);
-            } else if (hash === "#galeria") {
-              window.history.go(-2);
-            } else if (hash === "#estadisticas") {
-              window.history.back();
-            }
+            closeAllStatsHistory();
             setStatsOpen(false);
           }}
           onGoToRecord={(summitId) => {

@@ -538,12 +538,11 @@ export function useTrackerData({
 
       if (ascentResult.data) {
         const nextData = ascentResult.data as Ascent[];
+        const prevData = cachedAscentsByUser[effectiveTargetId] || [];
         if (
-          computeRecordsFingerprint(cachedAscentsByUser[effectiveTargetId] || []) !==
-          computeRecordsFingerprint(nextData)
+          prevData.length !== nextData.length ||
+          computeRecordsFingerprint(prevData) !== computeRecordsFingerprint(nextData)
         ) {
-          setAscents(nextData);
-        } else {
           setAscents(nextData);
         }
         cachedAscentsByUser[effectiveTargetId] = nextData;

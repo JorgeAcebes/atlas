@@ -1140,17 +1140,22 @@ export function useRecordMutations({
         summitId: selected?.id || "editor",
         session,
         supabase,
+        replacePhotoId: editorPhoto.id,
       });
       uploadedStoragePath = uploadResult.storagePath;
       const finalUrl = getPhotoDisplayUrl(uploadResult.publicUrl, uploadResult.storagePath);
-      const { error: dbError } = await supabase
-        .from("summit_photos")
-        .update({
-          storage_path: uploadResult.storagePath,
-          public_url: uploadResult.publicUrl,
-          file_size: uploadResult.fileSize,
-        })
-        .eq("id", editorPhoto.id);
+      let dbError: any = null;
+      if (!uploadResult.updatedPhoto) {
+        const res = await supabase
+          .from("summit_photos")
+          .update({
+            storage_path: uploadResult.storagePath,
+            public_url: uploadResult.publicUrl,
+            file_size: uploadResult.fileSize,
+          })
+          .eq("id", editorPhoto.id);
+        dbError = res.error;
+      }
 
       if (!dbError) {
         await deleteStoragePhotos({ paths: [prevPhotoSnapshot.storage_path], session, supabase });

@@ -148,7 +148,7 @@ export function QrModal({
 
         <h2
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: "var(--font-display)",
             fontSize: "24px",
             fontWeight: 700,
             margin: "0 0 6px",

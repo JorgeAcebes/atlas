@@ -17,7 +17,7 @@ export default function DevelopersPage() {
         minHeight: "100vh",
         backgroundColor: "var(--paper, #faf8f1)",
         color: "var(--ink, #18342d)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-sans)",
         padding: "2.5rem 1.25rem 4rem",
       }}
     >
@@ -76,7 +76,7 @@ export default function DevelopersPage() {
 
         <h1
           style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "var(--font-display)",
             fontSize: "2.15rem",
             fontWeight: 700,
             marginBottom: "0.5rem",

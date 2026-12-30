@@ -225,10 +225,10 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
       expect(script).toContain("ratio: 0.375");
     });
 
-    it("public/sw.js is bumped to v17 (atlas-cache-v17)", () => {
+    it("public/sw.js is bumped to v18 (atlas-cache-v18)", () => {
       const sw = readFile("public/sw.js");
-      expect(sw).toContain('CACHE_VERSION = "v17"');
-      expect(sw).toContain('CACHE_NAME = "atlas-cache-v17"');
+      expect(sw).toContain('CACHE_VERSION = "v18"');
+      expect(sw).toContain('CACHE_NAME = "atlas-cache-v18"');
     });
   });
 

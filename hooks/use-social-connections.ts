@@ -299,7 +299,7 @@ export function useSocialConnections({
   );
 
   const connect = useCallback(
-    async (profileId: string, isPublic: boolean) => {
+    async (profileId: string, isPublic: boolean, profileData?: SocialProfile) => {
       if (!session || !supabase) return;
       const newStatus: ConnectionStatus = isPublic ? "accepted" : "pending";
       const { error } = await supabase.from("connections").insert({
@@ -310,15 +310,32 @@ export function useSocialConnections({
 
       if (!error) {
         setConnections((prev) => ({ ...prev, [profileId]: newStatus }));
-        const profileToAdd = followers.find((p) => p.id === profileId);
-        if (profileToAdd && !following.some((p) => p.id === profileId)) {
-          setFollowing((prev) => [...prev, profileToAdd]);
+
+        let profileToAdd: SocialProfile | undefined;
+        if (newStatus === "accepted") {
+          profileToAdd = profileData || followers.find((p) => p.id === profileId);
+          if (!profileToAdd) {
+            const { data: fetched } = await supabase
+              .from("profiles")
+              .select("id, username, avatar_url, is_public")
+              .eq("id", profileId)
+              .maybeSingle();
+            if (fetched) {
+              profileToAdd = fetched as SocialProfile;
+            }
+          }
+          if (profileToAdd && !following.some((p) => p.id === profileId)) {
+            setFollowing((prev) => [...prev, profileToAdd!]);
+          }
         }
+
         updateSocialCache(session.user.id, (prev) => ({
           ...prev,
           connections: { ...prev.connections, [profileId]: newStatus },
           following:
-            profileToAdd && !prev.following.some((p) => p.id === profileId)
+            newStatus === "accepted" &&
+            profileToAdd &&
+            !prev.following.some((p) => p.id === profileId)
               ? [...prev.following, profileToAdd]
               : prev.following,
         }));

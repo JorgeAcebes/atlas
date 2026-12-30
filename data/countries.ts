@@ -232,23 +232,7 @@ export const countryById: Record<string, Country> = Object.fromEntries(
 
 // Índice por nombre (fallback para features sin iso_n3, como Kosovo)
 export const countryByName: Record<string, Country> = Object.fromEntries(
-  countries.map((c) => {
-    // Map GeoJSON names to our data (some names differ)
-    const aliases: [string, string][] = [
-      ["Dem. Rep. Congo", "country-cd"],
-      ["Central African Rep.", "country-cf"],
-      ["Eq. Guinea", "country-gq"],
-      ["eSwatini", "country-sz"],
-      ["S. Sudan", "country-ss"],
-      ["Côte d'Ivoire", "country-ci"],
-      ["Dominican Rep.", "country-do"],
-      ["Bosnia and Herz.", "country-ba"],
-      ["Macedonia", "country-mk"],
-      ["Czech Rep.", "country-cz"],
-      ["Czechia", "country-cz"],
-    ];
-    return [c.name, c];
-  }),
+  countries.map((c) => [c.name, c]),
 );
 
 // Map de alias de nombres GeoJSON → country id
@@ -262,6 +246,7 @@ const _geoNameAliases: Record<string, string> = {
   "Dominican Rep.": "country-do",
   "Bosnia and Herz.": "country-ba",
   "Macedonia": "country-mk",
+  "Czech Rep.": "country-cz",
   "Czechia": "country-cz",
   "N. Cyprus": "",         // No está en nuestra lista
   "Somaliland": "",        // No está en nuestra lista

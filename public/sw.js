@@ -1,5 +1,5 @@
-const CACHE_VERSION = "v17";
-const CACHE_NAME = "atlas-cache-v17";
+const CACHE_VERSION = "v18";
+const CACHE_NAME = "atlas-cache-v18";
 const PHOTOS_CACHE = `atlas-photos-${CACHE_VERSION}`;
 const TILES_CACHE = `atlas-tiles-${CACHE_VERSION}`;
 
@@ -8,6 +8,7 @@ const MAX_TILE_CACHE_ENTRIES = 600;
 
 const STATIC_ASSETS = [
   '/manifest.json',
+  '/offline.html',
   '/world-countries.topo.json',
   '/provincias_spain.topo.json',
   '/icon-1024.png',
@@ -292,7 +293,10 @@ self.addEventListener("fetch", (event) => {
           }
           return networkResp;
         } catch {
-          const cached = await caches.match(req);
+          const cached =
+            (await caches.match(req)) ||
+            (await caches.match(req, { ignoreSearch: true })) ||
+            (await caches.match('/offline.html'));
           return cached || Response.error();
         }
       })()

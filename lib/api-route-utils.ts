@@ -20,7 +20,7 @@ export async function guardAuthenticatedApi(
   | { ok: false; response: NextResponse }
 > {
   const baseUrl = getAppBaseUrl(request);
-  const rateCheck = checkApiRateLimit(request);
+  const rateCheck = await checkApiRateLimit(request);
   if (!rateCheck.ok) return rateCheck;
 
   const authRes = await authenticateApiRequest(request, options);

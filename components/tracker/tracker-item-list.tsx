@@ -185,7 +185,8 @@ export function TrackerItemList({
             <>
               {dynamicCategories.map((cat) => {
                 // Invariant 4.2: predefinedCategories are strictly immutable in name & icon
-                const isCustomCat = !predefinedCategoryIds.has(cat.id);
+                const isSyntheticCat = cat.id.startsWith("cat-custom-");
+                const isCustomCat = !predefinedCategoryIds.has(cat.id) && !isSyntheticCat;
                 return (
                   <div key={cat.id} style={{ position: "relative" }}>
                     <button
@@ -249,46 +250,48 @@ export function TrackerItemList({
                         <IconEdit style={{ width: 10, height: 10 }} strokeWidth={2.5} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className={`edit-action-btn ${isEditingExperiences ? "is-active" : ""}`}
-                      title="Eliminar categoría"
-                      style={{
-                        position: "absolute",
-                        top: "-6px",
-                        right: "-6px",
-                        background: "#e74c3c",
-                        color: "white",
-                        width: "16px",
-                        height: "16px",
-                        borderRadius: "50%",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        border: "none",
-                        cursor: "pointer",
-                        padding: 0,
-                        zIndex: 10,
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onHideItem(cat.id, "category");
-                      }}
-                    >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                    {!isSyntheticCat && (
+                      <button
+                        type="button"
+                        className={`edit-action-btn ${isEditingExperiences ? "is-active" : ""}`}
+                        title="Eliminar categoría"
+                        style={{
+                          position: "absolute",
+                          top: "-6px",
+                          right: "-6px",
+                          background: "#e74c3c",
+                          color: "white",
+                          width: "16px",
+                          height: "16px",
+                          borderRadius: "50%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          border: "none",
+                          cursor: "pointer",
+                          padding: 0,
+                          zIndex: 10,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onHideItem(cat.id, "category");
+                        }}
                       >
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                      </svg>
-                    </button>
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
                 );
               })}

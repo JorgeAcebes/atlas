@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { peaks } from "@/data/peaks";
 import { supabase } from "@/lib/supabase";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import { closeSingleHashModal, pushStatsHistory } from "@/lib/modal-history";
 import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { getCountryForAscent, getLocationInfo, getPeakForAscent } from "@/lib/stats-utils";
 import {
@@ -291,26 +292,34 @@ export function StatsModal({
     setGalleryOpen(true);
     setLightboxIndex(null);
     if (typeof window !== "undefined" && window.location.hash !== "#galeria") {
-      window.history.pushState({ statsGallery: true }, "", "#galeria");
+      pushStatsHistory("gallery");
     }
   };
 
   const openLightbox = (idx: number) => {
     setLightboxIndex(idx);
     if (typeof window !== "undefined" && window.location.hash !== "#lightbox") {
-      window.history.pushState({ statsLightbox: true }, "", "#lightbox");
+      pushStatsHistory("lightbox");
     }
   };
 
   useEffect(() => {
     if (!galleryOpen && typeof window !== "undefined" && window.location.hash === "#galeria") {
-      window.history.back();
+      if (window.history.state?.atlasStatsKind === "gallery") {
+        window.history.back();
+      } else {
+        closeSingleHashModal("statsGallery", "#estadisticas");
+      }
     }
   }, [galleryOpen]);
 
   useEffect(() => {
     if (lightboxIndex === null && typeof window !== "undefined" && window.location.hash === "#lightbox") {
-      window.history.back();
+      if (window.history.state?.atlasStatsKind === "lightbox") {
+        window.history.back();
+      } else {
+        closeSingleHashModal("statsLightbox", "#galeria");
+      }
     }
   }, [lightboxIndex]);
 

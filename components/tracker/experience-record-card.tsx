@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { formatDate } from "@/lib/date-utils";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { preloadLightboxPhoto } from "@/lib/image-preloader";
 import type { CompanionProfile } from "@/lib/companions";
 import { RecordLinkBadge } from "@/components/shared/record-link-badge";
 import { IconCamera, IconCheck, IconEdit, IconShare } from "./tracker-icons";
@@ -55,7 +56,17 @@ export function SelectablePhotoGrid({
           <figure
             key={photo.id}
             className={isSelected ? "selected" : ""}
+            onMouseEnter={() => {
+              if (!isSelectionMode && !isUploading) {
+                const fullUrl = getPhotoDisplayUrl(photo.public_url, photo.storage_path);
+                if (fullUrl) void preloadLightboxPhoto(fullUrl);
+              }
+            }}
             onPointerDown={(e) => {
+              if (!isSelectionMode && !isUploading) {
+                const fullUrl = getPhotoDisplayUrl(photo.public_url, photo.storage_path);
+                if (fullUrl) void preloadLightboxPhoto(fullUrl);
+              }
               if (!canSelect || (e.pointerType === "mouse" && e.button !== 0)) return;
               longPressTriggeredRef.current = false;
               pointerStartRef.current = { x: e.clientX, y: e.clientY };
@@ -434,7 +445,7 @@ export function CompletedRecordCard({
                     fontSize: 10,
                     fontWeight: "bold",
                     overflow: "hidden",
-                    border: "1.5px solid var(--card-bg, #fff)",
+                    border: "1.5px solid var(--paper, #fff)",
                     boxShadow: "0 1px 2px rgba(0,0,0,0.1)",
                   }}
                 >

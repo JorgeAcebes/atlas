@@ -22,7 +22,7 @@ interface ConnectionsModalProps {
   onRejectRequest: (profileId: string) => void;
   onRemoveFollower: (profileId: string, username: string) => void;
   onUnfollow: (profileId: string, username: string) => void;
-  onConnect: (profileId: string, isPublic: boolean) => void;
+  onConnect: (profileId: string, isPublic: boolean, profileData?: SocialProfile) => void;
 }
 
 export function ConnectionsModal({
@@ -226,7 +226,7 @@ export function ConnectionsModal({
                   minHeight: "auto",
                   height: "auto",
                 }}
-                onClick={() => onConnect(profile.id, profile.is_public)}
+                onClick={() => onConnect(profile.id, profile.is_public, profile)}
               >
                 Conectar
               </button>

@@ -10,6 +10,210 @@ import {
 } from "lucide-react";
 
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import {
+  getCachedLightboxUrl,
+  isImagePreloaded,
+  markImageDecoded,
+  preloadLightboxNeighbors,
+} from "@/lib/image-preloader";
+
+const SWIPE_SLIDE_GAP_PX = 16;
+const SWIPE_ANIMATION_MS = 220;
+
+function resolveLightboxUrls(photo: LightboxPhoto, retryCount: number) {
+  const baseFullUrl = getPhotoDisplayUrl(photo.public_url, (photo as any).storage_path);
+  const fullUrl =
+    !baseFullUrl || retryCount === 0
+      ? getCachedLightboxUrl(baseFullUrl)
+      : `${baseFullUrl}${baseFullUrl.includes("?") ? "&" : "?"}_r=${retryCount}`;
+  const rawThumbUrl = getPhotoDisplayUrl(photo.public_url, (photo as any).storage_path, { width: 400 });
+  const thumbUrl = rawThumbUrl && rawThumbUrl !== baseFullUrl ? rawThumbUrl : "";
+  return { baseFullUrl, fullUrl, thumbUrl };
+}
+
+interface LightboxSlideProps {
+  photo: LightboxPhoto;
+  isCurrent: boolean;
+  title: string;
+  retryCount: number;
+  imageRef?: React.RefObject<HTMLImageElement | null>;
+  scale?: number;
+  pan?: { x: number; y: number };
+  isInteracting?: boolean;
+  onRetry?: () => void;
+}
+
+const LightboxSlide = React.memo(function LightboxSlide({
+  photo,
+  isCurrent,
+  title,
+  retryCount,
+  imageRef,
+  scale = 1,
+  pan = { x: 0, y: 0 },
+  isInteracting = false,
+  onRetry,
+}: LightboxSlideProps) {
+  const { baseFullUrl, fullUrl, thumbUrl } = resolveLightboxUrls(photo, retryCount);
+  const localImgRef = useRef<HTMLImageElement | null>(null);
+  const wasPreloadedRef = useRef<boolean>(
+    retryCount === 0 && (isImagePreloaded(baseFullUrl) || isImagePreloaded(fullUrl))
+  );
+
+  const [fullLoaded, setFullLoaded] = useState<boolean>(
+    () => retryCount === 0 && (isImagePreloaded(baseFullUrl) || isImagePreloaded(fullUrl))
+  );
+  const [hasError, setHasError] = useState(false);
+
+  const prevFullUrlRef = useRef(fullUrl);
+  useEffect(() => {
+    setHasError(false);
+    if (prevFullUrlRef.current !== fullUrl) {
+      prevFullUrlRef.current = fullUrl;
+      const alreadyDecoded =
+        retryCount === 0 && (isImagePreloaded(baseFullUrl) || isImagePreloaded(fullUrl));
+      wasPreloadedRef.current = alreadyDecoded;
+      setFullLoaded(alreadyDecoded);
+    }
+    const el = localImgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setFullLoaded(true);
+      if (baseFullUrl) markImageDecoded(baseFullUrl);
+      if (fullUrl) markImageDecoded(fullUrl);
+    }
+  }, [baseFullUrl, fullUrl, retryCount]);
+
+  const setMergedRef = useCallback(
+    (el: HTMLImageElement | null) => {
+      localImgRef.current = el;
+      if (isCurrent && imageRef) {
+        (imageRef as React.MutableRefObject<HTMLImageElement | null>).current = el;
+      }
+    },
+    [isCurrent, imageRef]
+  );
+
+  const innerContent =
+    hasError && isCurrent ? (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: "12px",
+          color: "rgba(255, 255, 255, 0.85)",
+          textAlign: "center",
+          padding: "24px",
+        }}
+      >
+        <span style={{ fontSize: "14px" }}>No se pudo cargar la imagen</span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setHasError(false);
+            onRetry?.();
+          }}
+          style={{
+            background: "rgba(255, 255, 255, 0.14)",
+            color: "#ffffff",
+            border: "1px solid rgba(255, 255, 255, 0.25)",
+            borderRadius: "999px",
+            padding: "6px 14px",
+            fontSize: "13px",
+            cursor: "pointer",
+          }}
+        >
+          Reintentar
+        </button>
+      </div>
+    ) : (
+      <>
+        {!fullLoaded && thumbUrl && (
+          <img
+            src={thumbUrl}
+            alt=""
+            aria-hidden="true"
+            className="lightbox-image lightbox-image--placeholder"
+            draggable={false}
+            decoding="async"
+          />
+        )}
+        <img
+          ref={setMergedRef}
+          src={fullUrl}
+          alt={isCurrent ? title || "Foto" : ""}
+          className="lightbox-image"
+          draggable={false}
+          decoding="async"
+          fetchPriority={isCurrent ? "high" : "low"}
+          onLoad={() => {
+            setHasError(false);
+            setFullLoaded(true);
+            if (baseFullUrl) markImageDecoded(baseFullUrl);
+            if (fullUrl) markImageDecoded(fullUrl);
+          }}
+          onError={() => {
+            setHasError(true);
+          }}
+          style={{
+            maxWidth: "min(92vw, 1200px)",
+            maxHeight: "calc(100dvh - 210px)",
+            width: "auto",
+            height: "auto",
+            objectFit: "contain",
+            pointerEvents: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+            display: "block",
+            margin: "auto",
+            opacity: fullLoaded || !thumbUrl ? 1 : 0,
+            transition: !thumbUrl || wasPreloadedRef.current ? "none" : "opacity 120ms ease-out",
+          }}
+        />
+      </>
+    );
+
+  if (isCurrent) {
+    return (
+      <div
+        className="lightbox-img-wrapper"
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: `translate3d(${pan.x}px, ${pan.y}px, 0px) scale(${scale})`,
+          transformOrigin: "center center",
+          transition: isInteracting
+            ? "none"
+            : `transform ${GOOGLE_PHOTOS_ZOOM_CONFIG.animationDurationMs}ms ${GOOGLE_PHOTOS_ZOOM_CONFIG.animationEasing}`,
+          cursor: scale > 1.05 ? (isInteracting ? "grabbing" : "grab") : "zoom-in",
+        }}
+      >
+        {innerContent}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {innerContent}
+    </div>
+  );
+});
 
 export interface LightboxPhoto {
   id?: string;
@@ -76,8 +280,9 @@ export function PhotoLightbox({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isInteracting, setIsInteracting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [imgError, setImgError] = useState(false);
   const [imgRetryCount, setImgRetryCount] = useState(0);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [isSwipeAnimating, setIsSwipeAnimating] = useState(false);
 
   // References for drag/pan and touch gestures
   const stageRef = useRef<HTMLDivElement>(null);
@@ -90,15 +295,41 @@ export function PhotoLightbox({
   const pinchScaleRef = useRef(1);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const touchStartSwipeRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeAxisRef = useRef<"x" | "y" | null>(null);
+  const swipeStartTimeRef = useRef(0);
+  const swipeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSwipeDirRef = useRef<-1 | 0 | 1>(0);
 
-  // Reset zoom & pan when navigating to another photo
+  const clearSwipeTimer = useCallback(() => {
+    if (swipeAnimTimerRef.current) {
+      clearTimeout(swipeAnimTimerRef.current);
+      swipeAnimTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
+    return () => clearSwipeTimer();
+  }, [clearSwipeTimer]);
+
+  // Reset zoom, pan & swipe state when navigating to another photo
+  useEffect(() => {
+    clearSwipeTimer();
+    pendingSwipeDirRef.current = 0;
+    swipeAxisRef.current = null;
+    setDragOffsetX(0);
+    setIsSwipeAnimating(false);
     setScale(1);
     setPan({ x: 0, y: 0 });
     setMenuOpen(false);
-    setImgError(false);
     setImgRetryCount(0);
-  }, [currentIndex]);
+  }, [currentIndex, clearSwipeTimer]);
+
+  // Preload & decode adjacent photos whenever the lightbox opens or index changes
+  useEffect(() => {
+    if (!photos || photos.length === 0) return;
+    const urls = photos.map((p) => getPhotoDisplayUrl(p.public_url, (p as any).storage_path));
+    preloadLightboxNeighbors(urls, currentIndex);
+  }, [photos, currentIndex]);
 
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < photos.length - 1;
@@ -358,10 +589,15 @@ export function PhotoLightbox({
 
   const touchStartPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
-  // Touch event handlers (Pinch, Pan & Swipe con coexistencia de doble tap)
+  // Touch event handlers (Pinch, Pan & Interactive Swipe Carousel con coexistencia de doble tap)
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
       // Pinch to zoom
+      clearSwipeTimer();
+      pendingSwipeDirRef.current = 0;
+      swipeAxisRef.current = null;
+      setIsSwipeAnimating(false);
+      setDragOffsetX(0);
       isDraggingRef.current = false;
       setIsInteracting(true);
       const dist = Math.hypot(
@@ -373,6 +609,20 @@ export function PhotoLightbox({
       touchStartPosRef.current = null;
       touchStartSwipeRef.current = null;
     } else if (e.touches.length === 1) {
+      // Commit any in-flight swipe animation immediately so rapid flicks never stutter
+      if (swipeAnimTimerRef.current) {
+        const pendingDir = pendingSwipeDirRef.current;
+        clearSwipeTimer();
+        pendingSwipeDirRef.current = 0;
+        setIsSwipeAnimating(false);
+        setDragOffsetX(0);
+        if (pendingDir === 1 && hasNext) {
+          showNext();
+        } else if (pendingDir === -1 && hasPrev) {
+          showPrev();
+        }
+      }
+
       const touch = e.touches[0];
       const now = Date.now();
       touchStartPosRef.current = { x: touch.clientX, y: touch.clientY, time: now };
@@ -380,6 +630,8 @@ export function PhotoLightbox({
         x: touch.clientX - pan.x,
         y: touch.clientY - pan.y,
       };
+      swipeAxisRef.current = null;
+      swipeStartTimeRef.current = now;
 
       if (scaleRef.current <= 1.05) {
         touchStartSwipeRef.current = { x: touch.clientX, y: touch.clientY };
@@ -424,6 +676,17 @@ export function PhotoLightbox({
         const nextX = touch.clientX - dragStartRef.current.x;
         const nextY = touch.clientY - dragStartRef.current.y;
         setPan(clampPan(nextX, nextY, scaleRef.current));
+      } else if (scaleRef.current <= 1.05 && touchStartSwipeRef.current) {
+        const dx = touch.clientX - touchStartSwipeRef.current.x;
+        const dy = touch.clientY - touchStartSwipeRef.current.y;
+        if (!swipeAxisRef.current && Math.hypot(dx, dy) > 8) {
+          swipeAxisRef.current = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        }
+        if (swipeAxisRef.current === "x") {
+          const atEdge = (dx > 0 && !hasPrev) || (dx < 0 && !hasNext);
+          setIsSwipeAnimating(false);
+          setDragOffsetX(atEdge ? dx * 0.28 : dx);
+        }
       }
     }
   };
@@ -440,6 +703,7 @@ export function PhotoLightbox({
     if (!changedTouch) {
       touchStartSwipeRef.current = null;
       touchStartPosRef.current = null;
+      swipeAxisRef.current = null;
       return;
     }
 
@@ -464,6 +728,9 @@ export function PhotoLightbox({
         // Double-tap confirmed: animar ampliación a focalPoint o restaurar a 1x
         lastTapRef.current = null;
         touchStartSwipeRef.current = null;
+        swipeAxisRef.current = null;
+        setDragOffsetX(0);
+        setIsSwipeAnimating(false);
         if (e.cancelable) {
           e.preventDefault();
         }
@@ -482,20 +749,68 @@ export function PhotoLightbox({
       setScale(1);
       setPan({ x: 0, y: 0 });
 
-      // Swipe navigation when at 1x scale
+      // Interactive carousel swipe navigation when at 1x scale
       if (touchStartSwipeRef.current) {
         const diffX = changedTouch.clientX - touchStartSwipeRef.current.x;
         const diffY = changedTouch.clientY - touchStartSwipeRef.current.y;
+        const lockedAxis = swipeAxisRef.current;
+        const stageWidth =
+          stageRef.current?.clientWidth ||
+          (typeof window !== "undefined" ? window.innerWidth : 360) ||
+          360;
+        const dt = Math.max(1, now - swipeStartTimeRef.current);
+        const velocity = diffX / dt;
 
-        if (Math.abs(diffX) > 35 && Math.abs(diffX) > Math.abs(diffY)) {
+        if (lockedAxis === "x") {
+          const shouldCommit =
+            Math.abs(diffX) > Math.min(85, stageWidth * 0.22) ||
+            (Math.abs(diffX) > 28 && Math.abs(velocity) > 0.35);
+
+          clearSwipeTimer();
+          if (shouldCommit && diffX < 0 && hasNext) {
+            pendingSwipeDirRef.current = 1;
+            setIsSwipeAnimating(true);
+            setDragOffsetX(-(stageWidth + SWIPE_SLIDE_GAP_PX));
+            swipeAnimTimerRef.current = setTimeout(() => {
+              swipeAnimTimerRef.current = null;
+              pendingSwipeDirRef.current = 0;
+              setIsSwipeAnimating(false);
+              setDragOffsetX(0);
+              showNext();
+            }, SWIPE_ANIMATION_MS);
+          } else if (shouldCommit && diffX > 0 && hasPrev) {
+            pendingSwipeDirRef.current = -1;
+            setIsSwipeAnimating(true);
+            setDragOffsetX(stageWidth + SWIPE_SLIDE_GAP_PX);
+            swipeAnimTimerRef.current = setTimeout(() => {
+              swipeAnimTimerRef.current = null;
+              pendingSwipeDirRef.current = 0;
+              setIsSwipeAnimating(false);
+              setDragOffsetX(0);
+              showPrev();
+            }, SWIPE_ANIMATION_MS);
+          } else {
+            pendingSwipeDirRef.current = 0;
+            setIsSwipeAnimating(true);
+            setDragOffsetX(0);
+            swipeAnimTimerRef.current = setTimeout(() => {
+              swipeAnimTimerRef.current = null;
+              setIsSwipeAnimating(false);
+            }, SWIPE_ANIMATION_MS);
+          }
+        } else if (lockedAxis === null && Math.abs(diffX) > 35 && Math.abs(diffX) > Math.abs(diffY)) {
           if (diffX < 0 && hasNext) {
             showNext();
           } else if (diffX > 0 && hasPrev) {
             showPrev();
           }
+        } else {
+          setDragOffsetX(0);
+          setIsSwipeAnimating(false);
         }
       }
     }
+    swipeAxisRef.current = null;
     touchStartSwipeRef.current = null;
   };
 
@@ -717,86 +1032,64 @@ export function PhotoLightbox({
           </button>
         )}
 
-        {/* Scaled & Translated Image Container: Centrado exacto sin desplazamiento */}
+        {/* Interactive 3-Slide Carousel Track: Anterior, actual y siguiente siempre listas */}
         <div
-          className="lightbox-img-wrapper"
+          className="lightbox-carousel-track"
           style={{
             position: "relative",
             width: "100%",
             height: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0px) scale(${scale})`,
-            transformOrigin: "center center",
-            transition: isInteracting
-              ? "none"
-              : `transform ${GOOGLE_PHOTOS_ZOOM_CONFIG.animationDurationMs}ms ${GOOGLE_PHOTOS_ZOOM_CONFIG.animationEasing}`,
-            cursor: scale > 1.05 ? (isInteracting ? "grabbing" : "grab") : "zoom-in",
+            transform: `translate3d(${dragOffsetX}px, 0px, 0px)`,
+            transition: isSwipeAnimating
+              ? `transform ${SWIPE_ANIMATION_MS}ms ${GOOGLE_PHOTOS_ZOOM_CONFIG.animationEasing}`
+              : "none",
+            willChange: "transform",
           }}
         >
-          {imgError ? (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "12px",
-                color: "rgba(255, 255, 255, 0.85)",
-                textAlign: "center",
-                padding: "24px",
-              }}
-            >
-              <span style={{ fontSize: "14px" }}>No se pudo cargar la imagen</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setImgError(false);
-                  setImgRetryCount((c) => c + 1);
-                }}
+          {[-1, 0, 1].map((offset) => {
+            const slideIndex = currentIndex + offset;
+            if (slideIndex < 0 || slideIndex >= photos.length) return null;
+            if (offset !== 0 && scale > 1.05) return null;
+            const slidePhoto = photos[slideIndex];
+            const isCurrent = offset === 0;
+            const slideKey = slidePhoto.id || slidePhoto.public_url || String(slideIndex);
+            const offsetTransform =
+              offset === 0
+                ? "translate3d(0, 0, 0)"
+                : offset === -1
+                ? `translate3d(calc(-100% - ${SWIPE_SLIDE_GAP_PX}px), 0, 0)`
+                : `translate3d(calc(100% + ${SWIPE_SLIDE_GAP_PX}px), 0, 0)`;
+
+            return (
+              <div
+                key={slideKey}
+                className="lightbox-slide"
+                aria-hidden={!isCurrent}
                 style={{
-                  background: "rgba(255, 255, 255, 0.14)",
-                  color: "#ffffff",
-                  border: "1px solid rgba(255, 255, 255, 0.25)",
-                  borderRadius: "999px",
-                  padding: "6px 14px",
-                  fontSize: "13px",
-                  cursor: "pointer",
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transform: offsetTransform,
                 }}
               >
-                Reintentar
-              </button>
-            </div>
-          ) : (
-            <img
-              ref={imageRef}
-              key={`${currentPhoto.id || currentIndex}-${imgRetryCount}`}
-              src={(() => {
-                const base = getPhotoDisplayUrl(currentPhoto.public_url, (currentPhoto as any).storage_path);
-                if (!base || imgRetryCount === 0) return base;
-                return `${base}${base.includes("?") ? "&" : "?"}_r=${imgRetryCount}`;
-              })()}
-              alt={title || "Foto"}
-              className="lightbox-image"
-              draggable={false}
-              onLoad={() => setImgError(false)}
-              onError={() => setImgError(true)}
-              style={{
-                maxWidth: "min(92vw, 1200px)",
-                maxHeight: "calc(100dvh - 210px)",
-                width: "auto",
-                height: "auto",
-                objectFit: "contain",
-                pointerEvents: "none",
-                userSelect: "none",
-                WebkitUserSelect: "none",
-                display: "block",
-                margin: "auto",
-              }}
-            />
-          )}
+                <LightboxSlide
+                  photo={slidePhoto}
+                  isCurrent={isCurrent}
+                  title={title}
+                  retryCount={isCurrent ? imgRetryCount : 0}
+                  imageRef={isCurrent ? imageRef : undefined}
+                  scale={isCurrent ? scale : 1}
+                  pan={isCurrent ? pan : { x: 0, y: 0 }}
+                  isInteracting={isCurrent ? isInteracting : false}
+                  onRetry={isCurrent ? () => setImgRetryCount((c) => c + 1) : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
       </div>
 

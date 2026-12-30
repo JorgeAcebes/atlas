@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { predefinedCategories } from "@/data/experiences";
+import { countriesById, peaksById } from "@/lib/progress-utils";
 import {
   isR2Configured,
   checkStorageLimit,
@@ -11,10 +13,93 @@ import {
   validateAndOptimizeImageBuffer,
   ImageValidationError,
 } from "@/lib/server-image";
-import { uploadRateLimiter, getClientIp } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  getRateLimitAdminClient,
+  uploadRateLimiter,
+} from "@/lib/rate-limit";
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_BATCH_FILES = 4;
+const MAX_PHOTOS_PER_RECORD = 4;
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const predefinedExperienceSubItems = new Map<string, Set<string>>();
+for (const cat of predefinedCategories) {
+  for (const exp of cat.experiences) {
+    predefinedExperienceSubItems.set(
+      exp.id,
+      new Set((exp.subItems || []).map((s) => s.id))
+    );
+  }
+}
+
+async function resolveAndValidateExpectedSummitId(
+  supabaseAdmin: any,
+  userId: string,
+  expectedSummitId: string
+): Promise<{ ok: true; baseId: string; subItemId: string | null } | { ok: false; error: string }> {
+  const [baseId, subItemIdRaw] = expectedSummitId.split("::");
+  const subItemId = subItemIdRaw?.trim() || null;
+  if (!baseId) {
+    return { ok: false, error: "expectedSummitId inválido." };
+  }
+
+  if (peaksById.has(baseId) || countriesById.has(baseId)) {
+    return { ok: true, baseId, subItemId };
+  }
+
+  if (predefinedExperienceSubItems.has(baseId)) {
+    if (subItemId) {
+      const allowedSubs = predefinedExperienceSubItems.get(baseId)!;
+      if (allowedSubs.size > 0 && !allowedSubs.has(subItemId)) {
+        return { ok: false, error: "sub_item_id no válido para la experiencia indicada." };
+      }
+    }
+    return { ok: true, baseId, subItemId };
+  }
+
+  const { data: customRow, error } = await supabaseAdmin
+    .from("custom_experiences")
+    .select("id")
+    .eq("id", baseId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!error && customRow) {
+    return { ok: true, baseId, subItemId };
+  }
+
+  return { ok: false, error: "El identificador del registro no existe o no pertenece al usuario." };
+}
+
+async function countExistingPhotosForRecord(
+  supabaseAdmin: any,
+  userId: string,
+  expectedSummitId: string,
+  baseId: string,
+  subItemId: string | null,
+  takenOn: string
+): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const { data, error } = await supabaseAdmin
+    .from("summit_photos")
+    .select("id, summit_id")
+    .eq("user_id", userId)
+    .eq("taken_on", takenOn);
+
+  if (error || !Array.isArray(data)) {
+    return { ok: false, error: "No se pudo verificar el límite de fotos del registro." };
+  }
+
+  const count = data.filter((p: any) =>
+    subItemId
+      ? p.summit_id === expectedSummitId
+      : p.summit_id === expectedSummitId || p.summit_id === baseId
+  ).length;
+  return { ok: true, count };
+}
 
 async function uploadWithRetry(options: {
   key: string;
@@ -43,7 +128,13 @@ async function uploadWithRetry(options: {
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
-    const rateCheck = uploadRateLimiter.check(ip);
+    const rateCheck = await checkDistributedRateLimit(
+      uploadRateLimiter,
+      `upload:${ip}`,
+      60,
+      30,
+      getRateLimitAdminClient()
+    );
     if (!rateCheck.success) {
       return NextResponse.json(
         { error: "Demasiadas subidas en poco tiempo. Espera unos segundos." },
@@ -64,16 +155,15 @@ export async function POST(request: Request) {
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const supabaseKey = serviceRoleKey || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-    if (!supabaseUrl || !supabaseKey) {
+    if (!supabaseUrl || !serviceRoleKey) {
       return NextResponse.json(
         { error: "Configuración del servidor incompleta" },
         { status: 500 }
       );
     }
 
-    const supabaseAdmin = createClient(supabaseUrl, supabaseKey, {
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
@@ -103,6 +193,10 @@ export async function POST(request: Request) {
       typeof formData.get("takenOn") === "string"
         ? (formData.get("takenOn") as string).trim()
         : "";
+    const replacePhotoId =
+      typeof formData.get("replacePhotoId") === "string"
+        ? (formData.get("replacePhotoId") as string).trim()
+        : "";
     let shotAts: string[] = [];
     const rawShotAts = formData.get("shotAts");
     if (typeof rawShotAts === "string" && rawShotAts.trim()) {
@@ -120,6 +214,71 @@ export async function POST(request: Request) {
         (v): v is File => Boolean(v && typeof v !== "string" && typeof v.arrayBuffer === "function")
       );
     const rawBatchNames = formData.getAll("fileNames");
+
+    const isAvatarUpload = rawBatchFiles.length === 0 && !shouldCommit && !replacePhotoId && summitId === "avatar";
+    const isReplaceUpload = rawBatchFiles.length === 0 && !shouldCommit && Boolean(replacePhotoId);
+
+    if (!shouldCommit && !isAvatarUpload && !isReplaceUpload) {
+      return NextResponse.json(
+        { error: "Debe confirmarse en un registro (commit=true) o corresponder a avatar/reemplazo." },
+        { status: 400 }
+      );
+    }
+
+    if (shouldCommit) {
+      if (!expectedSummitId || !DATE_REGEX.test(takenOn)) {
+        return NextResponse.json(
+          { error: "expectedSummitId y takenOn (YYYY-MM-DD) son obligatorios cuando commit=true." },
+          { status: 400 }
+        );
+      }
+      const targetCheck = await resolveAndValidateExpectedSummitId(
+        supabaseAdmin,
+        user.id,
+        expectedSummitId
+      );
+      if (!targetCheck.ok) {
+        return NextResponse.json({ error: targetCheck.error }, { status: 400 });
+      }
+      const incomingCount = rawBatchFiles.length > 0 ? rawBatchFiles.length : 1;
+      const existingCheck = await countExistingPhotosForRecord(
+        supabaseAdmin,
+        user.id,
+        expectedSummitId,
+        targetCheck.baseId,
+        targetCheck.subItemId,
+        takenOn
+      );
+      if (!existingCheck.ok) {
+        return NextResponse.json({ error: existingCheck.error }, { status: 500 });
+      }
+      if (existingCheck.count + incomingCount > MAX_PHOTOS_PER_RECORD) {
+        return NextResponse.json(
+          { error: `Límite máximo de ${MAX_PHOTOS_PER_RECORD} fotos por registro alcanzado.` },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (isReplaceUpload) {
+      if (!UUID_REGEX.test(replacePhotoId)) {
+        return NextResponse.json({ error: "replacePhotoId inválido." }, { status: 400 });
+      }
+      const { data: existingPhotoRow, error: photoErr } = await supabaseAdmin
+        .from("summit_photos")
+        .select("id, user_id")
+        .eq("id", replacePhotoId)
+        .maybeSingle();
+      if (photoErr) {
+        return NextResponse.json({ error: "No se pudo verificar la foto a reemplazar." }, { status: 500 });
+      }
+      if (!existingPhotoRow) {
+        return NextResponse.json({ error: "Foto no encontrada." }, { status: 404 });
+      }
+      if (existingPhotoRow.user_id !== user.id) {
+        return NextResponse.json({ error: "No tienes permiso para reemplazar esta foto." }, { status: 403 });
+      }
+    }
 
     if (rawBatchFiles.length > 0) {
       if (rawBatchFiles.length > MAX_BATCH_FILES) {
@@ -209,7 +368,7 @@ export async function POST(request: Request) {
       );
 
       let insertedPhotos: any[] | null = null;
-      if (shouldCommit && expectedSummitId && takenOn && serviceRoleKey) {
+      if (shouldCommit) {
         const rows = uploads.map((u, idx) => ({
           user_id: user.id,
           summit_id: expectedSummitId,
@@ -225,6 +384,15 @@ export async function POST(request: Request) {
           .select();
         if (dbErr || !dbRows) {
           await deleteR2Objects(uploads.map((u) => u.storagePath)).catch(() => {});
+          if (
+            dbErr?.code === "P0001" &&
+            String(dbErr?.message || "").includes("Maximum of 4 photos")
+          ) {
+            return NextResponse.json(
+              { error: `Límite máximo de ${MAX_PHOTOS_PER_RECORD} fotos por registro alcanzado.` },
+              { status: 409 }
+            );
+          }
           console.error("Error inserting committed batch photos:", dbErr?.message);
           return NextResponse.json(
             { error: "No se pudieron guardar las fotos en la base de datos." },
@@ -307,7 +475,8 @@ export async function POST(request: Request) {
     }
 
     let insertedPhoto: any = null;
-    if (shouldCommit && expectedSummitId && takenOn && serviceRoleKey) {
+    let updatedPhoto: any = null;
+    if (shouldCommit) {
       const { data: dbRow, error: dbErr } = await supabaseAdmin
         .from("summit_photos")
         .insert({
@@ -323,6 +492,15 @@ export async function POST(request: Request) {
         .single();
       if (dbErr || !dbRow) {
         await deleteR2Objects([r2Result.storagePath]).catch(() => {});
+        if (
+          dbErr?.code === "P0001" &&
+          String(dbErr?.message || "").includes("Maximum of 4 photos")
+        ) {
+          return NextResponse.json(
+            { error: `Límite máximo de ${MAX_PHOTOS_PER_RECORD} fotos por registro alcanzado.` },
+            { status: 409 }
+          );
+        }
         console.error("Error inserting committed photo:", dbErr?.message);
         return NextResponse.json(
           { error: "No se pudo guardar la foto en la base de datos." },
@@ -330,6 +508,27 @@ export async function POST(request: Request) {
         );
       }
       insertedPhoto = dbRow;
+    } else if (isReplaceUpload) {
+      const { data: dbRow, error: dbErr } = await supabaseAdmin
+        .from("summit_photos")
+        .update({
+          storage_path: r2Result.storagePath,
+          public_url: r2Result.publicUrl,
+          file_size: optimized.fileSize,
+        })
+        .eq("id", replacePhotoId)
+        .eq("user_id", user.id)
+        .select()
+        .single();
+      if (dbErr || !dbRow) {
+        await deleteR2Objects([r2Result.storagePath]).catch(() => {});
+        console.error("Error updating replaced photo:", dbErr?.message);
+        return NextResponse.json(
+          { error: "No se pudo actualizar la foto en la base de datos." },
+          { status: 500 }
+        );
+      }
+      updatedPhoto = dbRow;
     }
 
     return NextResponse.json({
@@ -338,6 +537,7 @@ export async function POST(request: Request) {
       storagePath: r2Result.storagePath,
       fileSize: optimized.fileSize,
       ...(insertedPhoto ? { insertedPhoto } : {}),
+      ...(updatedPhoto ? { updatedPhoto } : {}),
     });
   } catch (err: any) {
     if (err instanceof ImageValidationError) {

@@ -551,7 +551,7 @@ export function ProfileSettings({
                 </label>
               </div>
               {pushError && (
-                <p role="alert" style={{ fontSize: "0.68rem", color: "#b91c1c", margin: 0, lineHeight: 1.15 }}>
+                <p role="alert" style={{ fontSize: "0.68rem", color: "var(--danger, #b91c1c)", margin: 0, lineHeight: 1.15 }}>
                   {pushError}
                 </p>
               )}
@@ -671,7 +671,7 @@ export function ProfileSettings({
               <p
                 role="alert"
                 style={{
-                  color: "red",
+                  color: "var(--danger, #a34f3d)",
                   margin: 0,
                   fontSize: "0.82rem",
                   lineHeight: 1.2,
@@ -684,7 +684,7 @@ export function ProfileSettings({
               <p
                 aria-live="polite"
                 style={{
-                  color: "green",
+                  color: "var(--pine, #245f52)",
                   margin: 0,
                   fontSize: "0.82rem",
                   lineHeight: 1.2,

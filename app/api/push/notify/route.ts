@@ -1,3 +1,4 @@
+import { createServiceRoleClient } from "@/lib/api-auth";
 import {
   corsPreflightResponse,
   jsonResponse,
@@ -143,7 +144,8 @@ export async function POST(request: Request) {
       return jsonResponse({ ok: true, skipped: true, throttled: true }, 200, guard.headers);
     }
 
-    const res = await notifyFollowersOfNewPost(guard.auth.supabase, {
+    const pushAdminClient = createServiceRoleClient() || guard.auth.supabase;
+    const res = await notifyFollowersOfNewPost(pushAdminClient, {
       actorUserId: guard.auth.userId,
       itemKind,
       itemId,
@@ -164,7 +166,8 @@ export async function POST(request: Request) {
       ? body.companion_ids.filter((id: unknown): id is string => typeof id === "string")
       : [];
 
-    const res = await notifyCompanionsOfSharedRecord(guard.auth.supabase, {
+    const pushAdminClient = createServiceRoleClient() || guard.auth.supabase;
+    const res = await notifyCompanionsOfSharedRecord(pushAdminClient, {
       actorUserId: guard.auth.userId,
       companionUserIds: companionIds,
       itemKind,

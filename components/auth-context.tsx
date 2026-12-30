@@ -34,7 +34,7 @@ type AuthContextType = {
   profile: UserProfile | null;
   loading: boolean;
   setProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
-  refreshProfile: (customSession?: Session | null) => Promise<void>;
+  refreshProfile: (customSession?: Session | null, force?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
 };
 

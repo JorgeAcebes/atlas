@@ -32,6 +32,23 @@
   box-sizing: border-box;
 }
 
+.lightbox-carousel-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.lightbox-slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .lightbox-img-wrapper {
   position: relative;
   width: 100%;
@@ -50,7 +67,6 @@
   object-fit: contain;
   border-radius: 2px;
   box-shadow: 0 16px 70px rgba(0, 0, 0, 0.8);
-  animation: fadePhoto 0.25s ease-out;
   cursor: inherit;
   pointer-events: none;
   user-select: none;
@@ -58,9 +74,17 @@
   margin: auto;
 }
 
-@keyframes fadePhoto {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
+.lightbox-backdrop img.lightbox-image--placeholder {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  max-width: min(92vw, 1200px);
+  max-height: calc(100dvh - 210px);
+  object-fit: contain;
+  filter: blur(2px);
+  pointer-events: none;
 }
 
 .lightbox-footer {
@@ -164,7 +188,8 @@
     padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px));
   }
 
-  .lightbox-backdrop img.lightbox-image {
+  .lightbox-backdrop img.lightbox-image,
+  .lightbox-backdrop img.lightbox-image--placeholder {
     max-width: 94vw;
     max-height: calc(100dvh - 175px);
   }

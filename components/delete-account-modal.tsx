@@ -209,7 +209,7 @@ export function DeleteAccountModal({
                 fontSize: "1.25rem",
                 fontWeight: 700,
                 color: "var(--danger, #a34f3d)",
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "var(--font-display)",
               }}
             >
               ¿Eliminar cuenta definitivamente?
@@ -292,7 +292,7 @@ export function DeleteAccountModal({
                 padding: "2px 6px",
                 borderRadius: "4px",
                 color: "var(--danger, #a34f3d)",
-                fontFamily: "'DM Mono', monospace",
+                fontFamily: "var(--font-mono)",
                 fontWeight: 700,
               }}
             >
@@ -324,7 +324,7 @@ export function DeleteAccountModal({
               fontSize: "0.9rem",
               borderRadius: "4px",
               border: `1.5px solid ${isMatch ? "var(--danger, #a34f3d)" : "var(--line, #dce4da)"}`,
-              fontFamily: "'DM Mono', monospace",
+              fontFamily: "var(--font-mono)",
               outline: "none",
               backgroundColor: "#ffffff",
               color: "var(--ink, #18342d)",

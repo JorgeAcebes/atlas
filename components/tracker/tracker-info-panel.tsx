@@ -193,7 +193,7 @@ export function TrackerInfoPanel({
                               padding: "12px 12px",
                               background: "var(--surface)",
                               borderRadius: "6px",
-                              border: "1px solid var(--border)",
+                              border: "1px solid var(--line)",
                             }}
                           >
                             <span
@@ -241,7 +241,7 @@ export function TrackerInfoPanel({
                             padding: "12px 12px",
                             background: "var(--surface)",
                             borderRadius: "6px",
-                            border: "1px solid var(--border)",
+                            border: "1px solid var(--line)",
                           }}
                         >
                           <summary

@@ -14,6 +14,7 @@ import { peaks, type Peak } from "@/data/peaks";
 import { predefinedCategories } from "@/data/experiences";
 import { getMutualFollowers, type CompanionProfile } from "@/lib/companions";
 import { getLinkPlaceholders } from "@/lib/link-utils";
+import { closeAllStatsHistory, pushStatsHistory } from "@/lib/modal-history";
 import { useScrollLock } from "@/lib/scroll-lock";
 import { getLocationInfo } from "@/lib/stats-utils";
 import { supabase } from "@/lib/supabase";
@@ -1306,7 +1307,7 @@ export function SummitTracker({
       );
     } else {
       setLightboxPhoto(photo);
-      window.history.pushState(null, "", "#lightbox");
+      window.history.pushState({ trackerLightbox: true }, "", "#lightbox");
     }
   };
 
@@ -1349,7 +1350,7 @@ export function SummitTracker({
         onSwitchMode={switchMode}
         onNavigate={onNavigate}
         onOpenStats={() => {
-          window.location.hash = "estadisticas";
+          pushStatsHistory("stats");
           setStatsOpen(true);
         }}
         onInstallClick={handleHeroInstallClick}
@@ -1528,6 +1529,7 @@ export function SummitTracker({
           activeSelected={activeSelected}
           isReadOnly={isReadOnly}
           saving={saving}
+          recordOpen={recordOpen}
           lightboxCaptionModalOpen={lightboxCaptionModalOpen}
           setLightboxCaptionModalOpen={setLightboxCaptionModalOpen}
           lightboxNewCaption={lightboxNewCaption}
@@ -1575,7 +1577,7 @@ export function SummitTracker({
           session={session}
           onClose={() => setProfileOpen(false)}
           onProfileUpdate={async () => {
-            refreshProfile();
+            refreshProfile(undefined, true);
             if (supabase && session) {
               const { data: prof } = await supabase
                 .from("profiles")
@@ -1623,14 +1625,7 @@ export function SummitTracker({
             onToggleExperiences?.(active);
           }}
           onClose={() => {
-            const hash = window.location.hash;
-            if (hash === "#lightbox") {
-              window.history.go(-3);
-            } else if (hash === "#galeria") {
-              window.history.go(-2);
-            } else if (hash === "#estadisticas") {
-              window.history.back();
-            }
+            closeAllStatsHistory();
             setStatsOpen(false);
           }}
           onGoToRecord={(summitId) => {
@@ -1703,11 +1698,19 @@ export function SummitTracker({
 
             setPanelIdToOpen(cleanId);
             const targetHash = `#panel=${encodeURIComponent(cleanId)}`;
-            const targetPath = isPeak ? `/picos${targetHash}` : `/${targetHash}`;
-            if (window.location.pathname !== (isPeak ? "/picos" : "/")) {
-              window.history.pushState({ hasPanel: true, fromStats: true }, "", targetPath);
+            const isViewingOtherProfile =
+              Boolean(targetProfile) || window.location.pathname.startsWith("/perfil/");
+            if (isViewingOtherProfile) {
+              const targetUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
+              window.history.pushState({ hasPanel: true, fromStats: true }, "", targetUrl);
             } else {
-              window.history.pushState({ hasPanel: true, fromStats: true }, "", targetHash);
+              const basePath = isPeak ? "/picos" : "/";
+              const targetPath = `${basePath}${targetHash}`;
+              if (window.location.pathname !== basePath) {
+                window.history.pushState({ hasPanel: true, fromStats: true }, "", targetPath);
+              } else {
+                window.history.pushState({ hasPanel: true, fromStats: true }, "", targetHash);
+              }
             }
             window.dispatchEvent(new Event("hashchange"));
           }}

@@ -436,7 +436,7 @@ export function InboxModal({
                   margin: 0,
                   fontSize: "18px",
                   fontWeight: 700,
-                  fontFamily: "var(--font-heading, serif)",
+                  fontFamily: "var(--font-display, serif)",
                   lineHeight: 1.2,
                 }}
               >
@@ -564,7 +564,7 @@ export function InboxModal({
           aria-label="Secciones de bandeja de entrada"
           style={{
             display: "flex",
-            borderBottom: "1px solid var(--border, #e5e7eb)",
+            borderBottom: "1px solid var(--line, #e5e7eb)",
             backgroundColor: "rgba(0, 0, 0, 0.02)",
           }}
         >
@@ -678,7 +678,7 @@ export function InboxModal({
                   <div
                     key={req.id}
                     style={{
-                      border: "1px solid var(--border, #e5e7eb)",
+                      border: "1px solid var(--line, #e5e7eb)",
                       borderRadius: "10px",
                       padding: "12px 14px",
                       backgroundColor: "rgba(0, 0, 0, 0.01)",
@@ -804,7 +804,7 @@ export function InboxModal({
                 <div
                   key={inv.id}
                   style={{
-                    border: "1px solid var(--border, #e5e7eb)",
+                    border: "1px solid var(--line, #e5e7eb)",
                     borderRadius: "10px",
                     padding: "14px",
                     backgroundColor: "rgba(0, 0, 0, 0.01)",
