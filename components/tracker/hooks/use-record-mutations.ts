@@ -300,7 +300,8 @@ export function useRecordMutations({
       return { saved: false };
     }
 
-    let tripGroupIdToSave = payload.currentTripGroupId;
+    const previousTripGroupId = payload.currentTripGroupId || null;
+    let tripGroupIdToSave = previousTripGroupId;
     if (payload.selectedCompanions.length > 0 && !tripGroupIdToSave) {
       const existingAscent = ascents.find(
         (a) =>
@@ -341,7 +342,7 @@ export function useRecordMutations({
     }
 
     let isSeparated = false;
-    if (payload.originalTripDates && payload.currentTripGroupId) {
+    if (payload.originalTripDates && previousTripGroupId) {
       if (
         !datesOverlap(
           finalDate,
@@ -355,6 +356,10 @@ export function useRecordMutations({
       }
     }
 
+    if (!isSeparated && payload.selectedCompanions.length === 0) {
+      tripGroupIdToSave = null;
+    }
+
     const isNewNonWishlistRecord = isExperience
       ? !payload.editingExpRecordId
       : !originalAchievedOn &&
@@ -363,6 +368,7 @@ export function useRecordMutations({
         );
 
     let dbError: any = null;
+    let insertedExpRecordId: string | null = null;
     if (isExperience) {
       if (payload.editingExpRecordId) {
         const { error } = await supabase
@@ -382,21 +388,26 @@ export function useRecordMutations({
           .eq("id", payload.editingExpRecordId);
         dbError = error;
       } else {
-        const { error } = await supabase.from("experience_records").insert({
-          user_id: session.user.id,
-          experience_id: selected.id,
-          sub_item_id: selected.sub_item_id || null,
-          achieved_on: finalDate,
-          notes: payload.notes || null,
-          link: payload.link || null,
-          link_name: payload.linkName || null,
-          link_2: payload.link2 || null,
-          link_name_2: payload.linkName2 || null,
-          lat: payload.selectedLatLng?.lat,
-          lng: payload.selectedLatLng?.lng,
-          location_name: payload.locationName || null,
-          trip_group_id: tripGroupIdToSave,
-        });
+        const { data: insertedExp, error } = await supabase
+          .from("experience_records")
+          .insert({
+            user_id: session.user.id,
+            experience_id: selected.id,
+            sub_item_id: selected.sub_item_id || null,
+            achieved_on: finalDate,
+            notes: payload.notes || null,
+            link: payload.link || null,
+            link_name: payload.linkName || null,
+            link_2: payload.link2 || null,
+            link_name_2: payload.linkName2 || null,
+            lat: payload.selectedLatLng?.lat,
+            lng: payload.selectedLatLng?.lng,
+            location_name: payload.locationName || null,
+            trip_group_id: tripGroupIdToSave,
+          })
+          .select("id")
+          .single();
+        insertedExpRecordId = insertedExp?.id || null;
         dbError = error;
       }
     } else {
@@ -456,17 +467,36 @@ export function useRecordMutations({
       );
     }
 
+    const currentExpRecordId = payload.editingExpRecordId || insertedExpRecordId || null;
     const pendingNotifiedCompanionIds: string[] = [];
-    if (isSeparated && payload.currentTripGroupId) {
-      await supabase
-        .from("record_companions")
-        .update({
-          status: "separated",
-          companion_record_id: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("trip_group_id", payload.currentTripGroupId)
-        .eq("companion_id", session.user.id);
+    if (isSeparated && previousTripGroupId) {
+      await Promise.all([
+        supabase
+          .from("record_companions")
+          .update({
+            status: "separated",
+            companion_record_id: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("trip_group_id", previousTripGroupId)
+          .eq("companion_id", session.user.id),
+        supabase
+          .from("record_companions")
+          .delete()
+          .eq("trip_group_id", previousTripGroupId)
+          .eq("inviter_id", session.user.id)
+          .eq("status", "pending"),
+        supabase
+          .from("record_companions")
+          .update({
+            status: "separated",
+            inviter_record_id: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("trip_group_id", previousTripGroupId)
+          .eq("inviter_id", session.user.id)
+          .eq("status", "accepted"),
+      ]);
     } else if (tripGroupIdToSave && payload.selectedCompanions.length > 0) {
       const selectedCompIds = payload.selectedCompanions.map((c) => c.id);
       const batchSync = await syncMutualTripInvitationsBatch({
@@ -476,18 +506,26 @@ export function useRecordMutations({
         subItemId: selected.sub_item_id || null,
         startDate: finalDate,
         endDate: finalEndDate,
-        currentRecordId: payload.editingExpRecordId || null,
+        currentRecordId: currentExpRecordId,
         currentTripGroupId: tripGroupIdToSave as string,
         recordType: isExperience ? "experience" : "ascent",
       });
 
       tripGroupIdToSave = batchSync.resolvedTripGroupId;
 
-      if (batchSync.mutualCompanionIds.size > 0 && !isExperience) {
-        await supabase
-          .from("ascents")
-          .update({ trip_group_id: tripGroupIdToSave })
-          .match({ user_id: session.user.id, summit_id: selected.id, achieved_on: finalDate });
+      if (batchSync.mutualCompanionIds.size > 0) {
+        if (!isExperience) {
+          await supabase
+            .from("ascents")
+            .update({ trip_group_id: tripGroupIdToSave })
+            .match({ user_id: session.user.id, summit_id: selected.id, achieved_on: finalDate });
+        } else if (currentExpRecordId) {
+          await supabase
+            .from("experience_records")
+            .update({ trip_group_id: tripGroupIdToSave })
+            .eq("id", currentExpRecordId)
+            .eq("user_id", session.user.id);
+        }
       }
 
       const rowsToUpsert = payload.selectedCompanions.map((comp) => {
@@ -544,12 +582,23 @@ export function useRecordMutations({
           .eq("start_date", finalDate)
           .neq("trip_group_id", tripGroupIdToSave);
       }
-    } else if (tripGroupIdToSave && payload.selectedCompanions.length === 0) {
-      await supabase
-        .from("record_companions")
-        .delete()
-        .eq("trip_group_id", tripGroupIdToSave)
-        .eq("inviter_id", session.user.id);
+    } else if (previousTripGroupId && payload.selectedCompanions.length === 0) {
+      await Promise.all([
+        supabase
+          .from("record_companions")
+          .delete()
+          .eq("trip_group_id", previousTripGroupId)
+          .eq("inviter_id", session.user.id),
+        supabase
+          .from("record_companions")
+          .update({
+            status: "separated",
+            companion_record_id: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("trip_group_id", previousTripGroupId)
+          .eq("companion_id", session.user.id),
+      ]);
     }
 
     if (payload.deletedRecordPhotoIds.length > 0) {
@@ -786,6 +835,17 @@ export function useRecordMutations({
         setSaving(true);
         setNotice("");
 
+        const deletingAscent = !isExperience
+          ? ascents.find(
+              (a) =>
+                a.summit_id === selected.id &&
+                a.achieved_on === originalAchievedOn &&
+                !a.is_wishlist
+            )
+          : undefined;
+        const deletingTripGroupId =
+          deletingExpRecord?.trip_group_id || deletingAscent?.trip_group_id || null;
+
         let deleteError: any = null;
         if (isExperience && editingExpRecordId) {
           const { error } = await supabase
@@ -808,8 +868,34 @@ export function useRecordMutations({
           return;
         }
 
+        if (deletingTripGroupId) {
+          await Promise.all([
+            supabase
+              .from("record_companions")
+              .delete()
+              .eq("trip_group_id", deletingTripGroupId)
+              .eq("inviter_id", session.user.id),
+            supabase
+              .from("record_companions")
+              .update({
+                status: "separated",
+                companion_record_id: null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("trip_group_id", deletingTripGroupId)
+              .eq("companion_id", session.user.id),
+          ]);
+        }
+
+        const storagePathsToDelete: string[] = [];
         if (!hasRemainingRecords) {
           if (isExperience) {
+            const matchingPhotos = photos.filter(
+              (p) => p.summit_id === selected.id || p.summit_id.startsWith(`${selected.id}::`)
+            );
+            storagePathsToDelete.push(
+              ...matchingPhotos.map((p) => p.storage_path).filter(Boolean)
+            );
             await supabase
               .from("summit_photos")
               .delete()
@@ -821,6 +907,10 @@ export function useRecordMutations({
               )
             );
           } else {
+            const matchingPhotos = photos.filter((p) => p.summit_id === selected.id);
+            storagePathsToDelete.push(
+              ...matchingPhotos.map((p) => p.storage_path).filter(Boolean)
+            );
             await supabase
               .from("summit_photos")
               .delete()
@@ -835,6 +925,12 @@ export function useRecordMutations({
               r.achieved_on === originalAchievedOn && (r.sub_item_id || null) === targetSubId
           );
           if (!anotherRecordSameDateAndTarget) {
+            const matchingPhotos = photos.filter(
+              (p) => p.summit_id === targetPhotoSummitId && p.taken_on === originalAchievedOn
+            );
+            storagePathsToDelete.push(
+              ...matchingPhotos.map((p) => p.storage_path).filter(Boolean)
+            );
             await supabase.from("summit_photos").delete().match({
               user_id: session.user.id,
               summit_id: targetPhotoSummitId,
@@ -846,6 +942,14 @@ export function useRecordMutations({
               )
             );
           }
+        }
+
+        if (storagePathsToDelete.length > 0) {
+          await deleteStoragePhotos({
+            paths: Array.from(new Set(storagePathsToDelete)),
+            session,
+            supabase,
+          }).catch(() => {});
         }
 
         if (isExperience) {

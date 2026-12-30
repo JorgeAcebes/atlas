@@ -226,25 +226,28 @@ export function useCustomExperiences({
             deletedExpIds = Array.from(new Set(expIds));
 
             if (deletedExpIds.length > 0) {
-              await supabase
+              const { error: recErr } = await supabase
                 .from("experience_records")
                 .delete()
                 .in("experience_id", deletedExpIds)
                 .eq("user_id", session.user.id);
+              if (recErr) throw recErr;
             }
             const customExpIds = relatedCustom.map((c) => c.id);
             if (customExpIds.length > 0) {
-              await supabase
+              const { error: ceErr } = await supabase
                 .from("custom_experiences")
                 .delete()
                 .in("id", customExpIds)
                 .eq("user_id", session.user.id);
+              if (ceErr) throw ceErr;
             }
-            await supabase
+            const { error: catErr } = await supabase
               .from("custom_experience_categories")
               .delete()
               .eq("id", item.item_id)
               .eq("user_id", session.user.id);
+            if (catErr) throw catErr;
 
             setCustomCategories((prev) => prev.filter((c) => c.id !== item.item_id));
             setCustomExperiences((prev) =>
@@ -254,16 +257,18 @@ export function useCustomExperiences({
             );
           } else {
             deletedExpIds = [item.item_id];
-            await supabase
+            const { error: recErr } = await supabase
               .from("experience_records")
               .delete()
               .eq("experience_id", item.item_id)
               .eq("user_id", session.user.id);
-            await supabase
+            if (recErr) throw recErr;
+            const { error: ceErr } = await supabase
               .from("custom_experiences")
               .delete()
               .eq("id", item.item_id)
               .eq("user_id", session.user.id);
+            if (ceErr) throw ceErr;
             setCustomExperiences((prev) => prev.filter((c) => c.id !== item.item_id));
           }
 

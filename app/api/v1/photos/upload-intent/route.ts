@@ -40,15 +40,23 @@ export async function POST(request: Request) {
       caption: typeof body?.caption === "string" ? body.caption : null,
       shot_at: typeof body?.shot_at === "string" ? body.shot_at : null,
       auto_create_record:
-        body?.auto_create_record === undefined ? true : Boolean(body.auto_create_record),
+        body?.auto_create_record === undefined
+          ? guard.auth.scopes.includes("records:write")
+          : Boolean(body.auto_create_record),
       notes: typeof body?.notes === "string" ? body.notes : null,
       end_date: typeof body?.end_date === "string" ? body.end_date : null,
       link: typeof body?.link === "string" ? body.link : null,
       link_name: typeof body?.link_name === "string" ? body.link_name : null,
       link_2: typeof body?.link_2 === "string" ? body.link_2 : null,
       link_name_2: typeof body?.link_name_2 === "string" ? body.link_name_2 : null,
-      lat: body?.lat !== undefined && body?.lat !== null ? Number(body.lat) : null,
-      lng: body?.lng !== undefined && body?.lng !== null ? Number(body.lng) : null,
+      lat:
+        body?.lat !== undefined && body?.lat !== null && body?.lat !== ""
+          ? Number(body.lat)
+          : null,
+      lng:
+        body?.lng !== undefined && body?.lng !== null && body?.lng !== ""
+          ? Number(body.lng)
+          : null,
       location_name:
         typeof body?.location_name === "string" ? body.location_name : null,
     });

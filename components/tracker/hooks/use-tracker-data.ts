@@ -191,6 +191,16 @@ export function useTrackerData({
 
   const prevTargetIdRef = useRef(targetId);
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleSignedOut = () => {
+      setMyAscents([]);
+      setUserFollowingSet(new Set());
+      setTripCompanionsMap({});
+    };
+    window.addEventListener(SIGNED_OUT_EVENT, handleSignedOut);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOut);
+  }, []);
+  useEffect(() => {
     if (prevTargetIdRef.current !== targetId) {
       prevTargetIdRef.current = targetId;
       setAscents(getInitialTrackerList<Ascent>("ascents", targetId, cachedAscentsByUser));

@@ -188,6 +188,15 @@ main {
   }
 }
 
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ── Buttons ────────────────────────────── */
 .button {
   border: 1px solid transparent;
@@ -272,6 +281,53 @@ main {
   font-size: 10px;
   color: #374151;
   font-weight: 500;
+}
+
+.mode-experiences .button {
+  background: #262738;
+  border-color: #313244;
+  color: #f5f3fa;
+}
+
+.mode-experiences .button:hover {
+  background: #313244;
+}
+
+.mode-experiences .button--green {
+  background: #cba6f7;
+  color: #11111b;
+  border-color: #cba6f7;
+}
+
+.mode-experiences .button--green:hover {
+  background: #d8bbfa;
+  box-shadow: 0 4px 14px rgba(203, 166, 247, 0.3);
+}
+
+.mode-experiences .button--quiet {
+  background: transparent;
+  border-color: #45475a;
+  color: #cdd6f4;
+}
+
+.mode-experiences .button--quiet:hover {
+  background: #262738;
+}
+
+.mode-experiences .button--outline {
+  background: transparent;
+  border-color: #45475a;
+  color: #cdd6f4;
+}
+
+.mode-experiences .button--outline:hover {
+  background: rgba(203, 166, 247, 0.14);
+  border-color: #cba6f7;
+  color: #ffffff;
+}
+
+.mode-experiences .eyebrow {
+  color: var(--muted);
 }
 
 .hero h1,

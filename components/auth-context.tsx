@@ -335,6 +335,12 @@ export function AuthProvider({
       }
 
       if (nextSession) {
+        if (globalProfile && globalProfile.id !== nextSession.user.id) {
+          lastProfileRefreshRef.current = null;
+          globalProfile = null;
+          setProfile(null);
+          purgeLocalAtlasUserStorage();
+        }
         globalSession = nextSession;
         setSession(nextSession);
         persistSessionSnapshot(nextSession);

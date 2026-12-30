@@ -181,7 +181,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Formulario inválido" }, { status: 400 });
     }
 
-    const summitId = (formData.get("summitId") as string) || "general";
+    const rawSummitId = formData.get("summitId");
+    const summitId = typeof rawSummitId === "string" && rawSummitId.trim() ? rawSummitId.trim() : "general";
     const folder = sanitizeUploadFileName(summitId || "general");
 
     const shouldCommit = formData.get("commit") === "true";
@@ -202,7 +203,12 @@ export async function POST(request: Request) {
     if (typeof rawShotAts === "string" && rawShotAts.trim()) {
       try {
         const parsed = JSON.parse(rawShotAts);
-        if (Array.isArray(parsed)) shotAts = parsed.map((v) => String(v || ""));
+        if (Array.isArray(parsed)) {
+          shotAts = parsed.map((v) => {
+            const s = typeof v === "string" ? v.trim() : "";
+            return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : "";
+          });
+        }
       } catch {
         shotAts = [];
       }
@@ -226,6 +232,12 @@ export async function POST(request: Request) {
     }
 
     if (shouldCommit) {
+      if (folder.toLowerCase() === "avatar") {
+        return NextResponse.json(
+          { error: "No se pueden guardar fotos de registro bajo la carpeta 'avatar'." },
+          { status: 400 }
+        );
+      }
       if (!expectedSummitId || !DATE_REGEX.test(takenOn)) {
         return NextResponse.json(
           { error: "expectedSummitId y takenOn (YYYY-MM-DD) son obligatorios cuando commit=true." },
@@ -410,8 +422,16 @@ export async function POST(request: Request) {
     }
 
     // Legacy single-file flow
-    const file = formData.get("file") as File | Blob | null;
-    const rawFileName = (formData.get("fileName") as string) || "photo.webp";
+    const rawSingleFile = formData.get("file");
+    const file =
+      rawSingleFile && typeof rawSingleFile !== "string" && typeof rawSingleFile.arrayBuffer === "function"
+        ? (rawSingleFile as File | Blob)
+        : null;
+    const rawFileNameEntry = formData.get("fileName");
+    const rawFileName =
+      typeof rawFileNameEntry === "string" && rawFileNameEntry.trim()
+        ? rawFileNameEntry.trim()
+        : "photo.webp";
 
     if (!file) {
       return NextResponse.json({ error: "Archivo requerido" }, { status: 400 });
@@ -458,6 +478,29 @@ export async function POST(request: Request) {
     const cleanFileName = sanitizeUploadFileName(optimized.cleanFileName);
     const uniqueId = crypto.randomUUID();
     const storagePath = `${user.id}/${folder}/${uniqueId}-${cleanFileName}`;
+
+    let previousReplaceStoragePath: string | null = null;
+    if (isReplaceUpload) {
+      const { data: existingReplace, error: existingReplaceErr } = await supabaseAdmin
+        .from("summit_photos")
+        .select("id, storage_path")
+        .eq("id", replacePhotoId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (existingReplaceErr) {
+        return NextResponse.json(
+          { error: "No se pudo verificar la foto a reemplazar." },
+          { status: 500 }
+        );
+      }
+      if (!existingReplace) {
+        return NextResponse.json(
+          { error: "La foto a reemplazar no existe o no te pertenece." },
+          { status: 404 }
+        );
+      }
+      previousReplaceStoragePath = existingReplace.storage_path || null;
+    }
 
     let r2Result = null;
     try {
@@ -529,6 +572,9 @@ export async function POST(request: Request) {
         );
       }
       updatedPhoto = dbRow;
+      if (previousReplaceStoragePath && previousReplaceStoragePath !== r2Result.storagePath) {
+        await deleteR2Objects([previousReplaceStoragePath]).catch(() => {});
+      }
     }
 
     return NextResponse.json({

@@ -97,11 +97,32 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
 
   const copyText = async (id: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(value);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
       setCopiedId(id);
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      /* ignore clipboard errors */
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = value;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!copied) {
+          throw new Error("execCommand copy failed");
+        }
+        setCopiedId(id);
+        setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+      } catch {
+        setKeysError("No se pudo copiar al portapapeles. Cópialo manualmente.");
+      }
     }
   };
 
@@ -457,7 +478,7 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "minmax(180px, 1fr) minmax(140px, 180px)",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))",
                   gap: "0.75rem",
                 }}
               >

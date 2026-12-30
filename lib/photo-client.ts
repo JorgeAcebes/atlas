@@ -200,19 +200,21 @@ export async function uploadPhotoBlobsBatch(options: {
     expectedSummitId: string;
     takenOn: string;
   };
+  onChunkUploaded?: (chunkResults: UploadPhotoResult[], chunkIndices: number[]) => void | Promise<void>;
 }): Promise<UploadPhotoResult[]> {
-  const { items, summitId, session, commit } = options;
+  const { items, summitId, session, commit, onChunkUploaded } = options;
   if (!items || items.length === 0) return [];
   if (!session?.access_token) {
     throw new Error("Sesión no disponible para subir las fotos.");
   }
 
   // Partition into safe payload chunks (<= 3.5 MB and <= 4 files per HTTP request)
-  const chunks: Array<Array<{ blob: Blob; fileName: string; shotAt?: string }>> = [];
-  let currentChunk: Array<{ blob: Blob; fileName: string; shotAt?: string }> = [];
+  const chunks: Array<Array<{ item: { blob: Blob; fileName: string; shotAt?: string }; index: number }>> = [];
+  let currentChunk: Array<{ item: { blob: Blob; fileName: string; shotAt?: string }; index: number }> = [];
   let currentBytes = 0;
 
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     const size = item.blob?.size || 0;
     const wouldExceedBytes = currentChunk.length > 0 && currentBytes + size > MAX_BATCH_PAYLOAD_BYTES;
     const wouldExceedCount = currentChunk.length >= MAX_BATCH_FILES;
@@ -222,32 +224,35 @@ export async function uploadPhotoBlobsBatch(options: {
       currentChunk = [];
       currentBytes = 0;
     }
-    currentChunk.push(item);
+    currentChunk.push({ item, index: i });
     currentBytes += size;
   }
   if (currentChunk.length > 0) chunks.push(currentChunk);
 
-  const chunkResults = await Promise.all(
-    chunks.map(async (chunk) => {
-      if (chunk.length === 1) {
-        const single = await uploadPhotoBlob({
-          blob: chunk[0].blob,
-          fileName: chunk[0].fileName,
-          summitId,
-          session,
-          ...(commit
-            ? {
-                commit: {
-                  expectedSummitId: commit.expectedSummitId,
-                  takenOn: commit.takenOn,
-                  shotAt: chunk[0].shotAt,
-                },
-              }
-            : {}),
-        });
-        return [single];
-      }
+  const allResults: UploadPhotoResult[] = [];
+  for (const chunkEntries of chunks) {
+    const chunk = chunkEntries.map((c) => c.item);
+    const chunkIndices = chunkEntries.map((c) => c.index);
+    let resultsForChunk: UploadPhotoResult[];
 
+    if (chunk.length === 1) {
+      const single = await uploadPhotoBlob({
+        blob: chunk[0].blob,
+        fileName: chunk[0].fileName,
+        summitId,
+        session,
+        ...(commit
+          ? {
+              commit: {
+                expectedSummitId: commit.expectedSummitId,
+                takenOn: commit.takenOn,
+                shotAt: chunk[0].shotAt,
+              },
+            }
+          : {}),
+      });
+      resultsForChunk = [single];
+    } else {
       const formData = new FormData();
       for (const entry of chunk) {
         formData.append("files", entry.blob, entry.fileName);
@@ -282,28 +287,31 @@ export async function uploadPhotoBlobsBatch(options: {
 
       if (res.ok && Array.isArray(data?.uploads)) {
         const dbRows = Array.isArray(data?.insertedPhotos) ? data.insertedPhotos : null;
-        return data.uploads.map((u: any, idx: number) => ({
+        resultsForChunk = data.uploads.map((u: any, idx: number) => ({
           publicUrl: getPhotoDisplayUrl(u.publicUrl, u.storagePath),
           storagePath: u.storagePath,
           fileSize: u.fileSize || chunk[idx]?.blob?.size || 0,
           ...(dbRows?.[idx] ? { insertedPhoto: dbRows[idx] } : {}),
         })) as UploadPhotoResult[];
-      }
-
-      if (res.status === 413) {
+      } else if (res.status === 413) {
         throw new Error("Las imágenes son demasiado grandes para subirlas en lote (máximo 15 MB por foto).");
+      } else {
+        const errorMsg =
+          data?.error ||
+          (data?.code === "STORAGE_LIMIT_EXCEEDED"
+            ? "Límite de almacenamiento alcanzado (9,5 GB). Se han bloqueado nuevas subidas para evitar costes."
+            : "Error al subir las imágenes a Cloudflare R2.");
+        throw new Error(errorMsg);
       }
+    }
 
-      const errorMsg =
-        data?.error ||
-        (data?.code === "STORAGE_LIMIT_EXCEEDED"
-          ? "Límite de almacenamiento alcanzado (9,5 GB). Se han bloqueado nuevas subidas para evitar costes."
-          : "Error al subir las imágenes a Cloudflare R2.");
-      throw new Error(errorMsg);
-    })
-  );
+    allResults.push(...resultsForChunk);
+    if (onChunkUploaded) {
+      await onChunkUploaded(resultsForChunk, chunkIndices);
+    }
+  }
 
-  return chunkResults.flat();
+  return allResults;
 }
 
 /**

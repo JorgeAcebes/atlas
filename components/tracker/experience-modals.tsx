@@ -171,7 +171,7 @@ export function ExperienceModals({
                 alignItems: "center",
               }}
             >
-              <h3 style={{ margin: 0, paddingRight: 32 }}>Elige una categoría</h3>
+              <h2 style={{ margin: 0, paddingRight: 32, fontSize: "1.15rem", fontFamily: "var(--font-display)" }}>Elige una categoría</h2>
               <button
                 type="button"
                 className="icon-button"
@@ -229,8 +229,8 @@ export function ExperienceModals({
                                       alignItems: "center",
                                       textAlign: "left",
                                       padding: "12px 16px",
-                                      background: "var(--background)",
-                                      color: "var(--foreground)",
+                                      background: "var(--paper)",
+                                      color: "var(--ink)",
                                       border: "1px solid var(--line)",
                                       borderRadius: "8px",
                                       fontWeight: 500,
@@ -264,7 +264,7 @@ export function ExperienceModals({
                                     padding: "14px",
                                     border: "1px solid var(--line)",
                                     borderRadius: "10px",
-                                    background: "var(--background)",
+                                    background: "var(--paper)",
                                     boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
                                   }}
                                 >
@@ -280,7 +280,7 @@ export function ExperienceModals({
                                       style={{
                                         fontWeight: 600,
                                         fontSize: "0.95rem",
-                                        color: "var(--foreground)",
+                                        color: "var(--ink)",
                                       }}
                                     >
                                       {exp.name}
@@ -347,7 +347,7 @@ export function ExperienceModals({
                 alignItems: "center",
               }}
             >
-              <h3 style={{ margin: 0 }}>Papelera</h3>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontFamily: "var(--font-display)" }}>Papelera</h2>
               <button
                 type="button"
                 className="icon-button"
@@ -426,7 +426,7 @@ export function ExperienceModals({
                         justifyContent: "space-between",
                         alignItems: "center",
                         padding: "12px 16px",
-                        background: "var(--background)",
+                        background: "var(--paper)",
                         border: "1px solid var(--line)",
                         borderRadius: 8,
                       }}
@@ -519,9 +519,9 @@ export function ExperienceModals({
                 alignItems: "center",
               }}
             >
-              <h3 style={{ margin: 0 }}>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontFamily: "var(--font-display)" }}>
                 {editingCustomCategory.id === "new" ? "Crear Categoría" : "Editar Categoría"}
-              </h3>
+              </h2>
               <button
                 type="button"
                 className="icon-button"
@@ -558,8 +558,8 @@ export function ExperienceModals({
                     padding: "8px 12px",
                     borderRadius: 8,
                     border: "1px solid var(--line)",
-                    background: "var(--background)",
-                    color: "var(--foreground)",
+                    background: "var(--paper)",
+                    color: "var(--ink)",
                   }}
                 />
               </div>
@@ -589,8 +589,8 @@ export function ExperienceModals({
                           border: isIconSelected
                             ? "2px solid var(--pine)"
                             : "1px solid var(--line)",
-                          background: isIconSelected ? "var(--surface)" : "var(--background)",
-                          color: isIconSelected ? "var(--pine)" : "var(--foreground)",
+                          background: isIconSelected ? "var(--sand)" : "var(--paper)",
+                          color: isIconSelected ? "var(--pine)" : "var(--ink)",
                           cursor: "pointer",
                           transition: "all 0.2s ease",
                         }}
@@ -645,13 +645,14 @@ export function ExperienceModals({
                 <button
                   type="button"
                   className="button button--outline"
+                  disabled={saving}
                   onClick={() => setEditingCustomCategory(null)}
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button--green"
                   disabled={saving || !editingCustomCategory.name?.trim()}
                   onClick={onSaveCustomCategory}
                 >
@@ -687,7 +688,7 @@ export function ExperienceModals({
                 alignItems: "center",
               }}
             >
-              <h3 style={{ margin: 0 }}>Elige una categoría</h3>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontFamily: "var(--font-display)" }}>Elige una categoría</h2>
               <button
                 type="button"
                 className="icon-button"
@@ -761,9 +762,9 @@ export function ExperienceModals({
                 alignItems: "center",
               }}
             >
-              <h3 style={{ margin: 0 }}>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontFamily: "var(--font-display)" }}>
                 {editingCustomExp.id === "new" ? "Crear Experiencia" : "Editar Experiencia"}
-              </h3>
+              </h2>
               <button
                 type="button"
                 className="icon-button"
@@ -795,8 +796,8 @@ export function ExperienceModals({
                     padding: "8px 12px",
                     borderRadius: 8,
                     border: "1px solid var(--line)",
-                    background: "var(--background)",
-                    color: "var(--foreground)",
+                    background: "var(--paper)",
+                    color: "var(--ink)",
                   }}
                 />
               </div>
@@ -870,8 +871,8 @@ export function ExperienceModals({
                             padding: "8px 12px",
                             borderRadius: 8,
                             border: "1px solid var(--line)",
-                            background: "var(--background)",
-                            color: "var(--foreground)",
+                            background: "var(--paper)",
+                            color: "var(--ink)",
                           }}
                         />
                         <button
@@ -940,9 +941,12 @@ export function ExperienceModals({
                   disabled={saving}
                   onClick={() => {
                     const isCustom = customExperiences.some((c) => c.id === editingCustomExp.id);
-                    if (isCustom) onDeleteCustomExperience(editingCustomExp.id);
-                    else onHideItem(editingCustomExp.id, "experience");
-                    setEditingCustomExp(null);
+                    if (isCustom) {
+                      onDeleteCustomExperience(editingCustomExp.id);
+                    } else {
+                      onHideItem(editingCustomExp.id, "experience");
+                      setEditingCustomExp(null);
+                    }
                   }}
                 >
                   Eliminar
@@ -954,13 +958,14 @@ export function ExperienceModals({
                 <button
                   type="button"
                   className="button button--outline"
+                  disabled={saving}
                   onClick={() => setEditingCustomExp(null)}
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button--green"
                   disabled={saving || !editingCustomExp.name?.trim()}
                   onClick={onSaveCustomExperience}
                 >

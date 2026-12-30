@@ -187,6 +187,7 @@ export function FeedTab({
     () => globalCachedFollowingFeedItems
   );
   const [followingLoading, setFollowingLoading] = useState(false);
+  const [followingError, setFollowingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(
     () =>
       (!globalCachedFeedItems && !getStoredFeedItems()) ||
@@ -223,6 +224,7 @@ export function FeedTab({
       setFeedItems([]);
       setFeedError(null);
       setFollowingFeedItems(null);
+      setFollowingError(null);
       setFollowingLoading(false);
       setVisibleLimit(PAGE_SIZE);
       try {
@@ -331,10 +333,12 @@ export function FeedTab({
   useEffect(() => {
     if (!isActive || !followingOnly) {
       setFollowingLoading(false);
+      setFollowingError(null);
       return;
     }
     if (!followingUserIds || followingUserIds.length === 0) {
       setFollowingFeedItems([]);
+      setFollowingError(null);
       setFollowingLoading(false);
       return;
     }
@@ -346,21 +350,33 @@ export function FeedTab({
       now - globalFollowingFeedLastFetched < FEED_CACHE_TTL
     ) {
       setFollowingFeedItems(globalCachedFollowingFeedItems);
+      setFollowingError(null);
       setFollowingLoading(false);
       return;
     }
 
     let cancelled = false;
     setFollowingLoading(true);
+    setFollowingError(null);
     fetchCombinedFeed(120, { userIds: followingUserIds })
       .then((result) => {
-        if (cancelled || result.error) return;
+        if (cancelled) return;
+        if (result.error) {
+          setFollowingError(result.error);
+          return;
+        }
         globalCachedFollowingFeedItems = result.items;
         globalCachedFollowingKey = followingKey;
         globalFollowingFeedLastFetched = Date.now();
+        setFollowingError(null);
         setFollowingFeedItems(result.items);
         if (typeof window !== "undefined") {
           preloadImages(result.preloadUrls, { maxConcurrent: 3, maxCount: 9 });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setFollowingError(err instanceof Error ? err.message : "No se pudo cargar el feed.");
         }
       })
       .finally(() => {
@@ -370,7 +386,7 @@ export function FeedTab({
     return () => {
       cancelled = true;
     };
-  }, [isActive, followingOnly, followingKey, followingUserIds]);
+  }, [isActive, followingOnly, followingKey, followingUserIds, retryNonce]);
 
   const followingUserIdsSet = useMemo(
     () => new Set(followingUserIds || []),
@@ -378,8 +394,8 @@ export function FeedTab({
   );
 
   const sourceFeedItems = useMemo(() => {
-    if (followingOnly && followingFeedItems !== null) {
-      return followingFeedItems;
+    if (followingOnly) {
+      return followingFeedItems ?? [];
     }
     return feedItems;
   }, [followingOnly, followingFeedItems, feedItems]);
@@ -501,7 +517,7 @@ export function FeedTab({
     <div className="feed-container">
       {loading || (followingOnly && followingLoading && followingFeedItems === null) ? (
         <AtlasLoader label="Cargando novedades…" />
-      ) : feedError && feedItems.length === 0 ? (
+      ) : (followingOnly ? followingError && followingFeedItems === null : feedError && feedItems.length === 0) ? (
         <div
           role="alert"
           style={{
@@ -553,9 +569,15 @@ export function FeedTab({
           <button
             type="button"
             onClick={() => {
-              globalFeedLastFetched = 0;
-              setFeedError(null);
-              setLoading(true);
+              if (followingOnly) {
+                globalFollowingFeedLastFetched = 0;
+                setFollowingError(null);
+                setFollowingLoading(true);
+              } else {
+                globalFeedLastFetched = 0;
+                setFeedError(null);
+                setLoading(true);
+              }
               setRetryNonce((n) => n + 1);
             }}
             style={{

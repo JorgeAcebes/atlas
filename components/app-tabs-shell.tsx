@@ -58,9 +58,10 @@ type MainTab = "map" | "social" | "ranking";
 type ChallengeMode = "peaks" | "countries";
 
 function getTabFromPath(path: string): MainTab | null {
-  if (path === "/" || path === "/picos" || path === "/paises") return "map";
-  if (path.startsWith("/social")) return "social";
-  if (path.startsWith("/ranking")) return "ranking";
+  const cleanPath = path.split("#")[0].split("?")[0] || "/";
+  if (cleanPath === "/" || cleanPath === "/picos" || cleanPath === "/paises") return "map";
+  if (cleanPath.startsWith("/social")) return "social";
+  if (cleanPath.startsWith("/ranking")) return "ranking";
   return null;
 }
 
@@ -591,8 +592,11 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
           } else if (tab === "map") {
             const hashIdx = targetPath.indexOf("#");
             const hashPart = hashIdx >= 0 ? targetPath.slice(hashIdx) : "";
+            const withoutHash = hashIdx >= 0 ? targetPath.slice(0, hashIdx) : targetPath;
+            const queryIdx = withoutHash.indexOf("?");
+            const queryPart = queryIdx >= 0 ? withoutHash.slice(queryIdx) : "";
             const baseMap = targetMode === "peaks" ? "/picos" : "/";
-            finalPath = `${baseMap}${hashPart}`;
+            finalPath = `${baseMap}${queryPart}${hashPart}`;
           }
 
           setSharedMode(targetMode);

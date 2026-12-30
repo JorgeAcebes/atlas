@@ -14,7 +14,10 @@ export default function ResetPasswordPage() {
   const [isExchanging, setIsExchanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const exchangedTokenRef = useRef<string | null>(null);
+  const exchangePromiseRef = useRef<{
+    key: string;
+    promise: Promise<{ errorMessage: string | null }>;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -52,49 +55,51 @@ export default function ResetPasswordPage() {
     const otpType = params.get("type");
 
     if (code && supabase) {
-      if (exchangedTokenRef.current === `code:${code}`) return;
-      exchangedTokenRef.current = `code:${code}`;
+      const key = `code:${code}`;
+      if (!exchangePromiseRef.current || exchangePromiseRef.current.key !== key) {
+        exchangePromiseRef.current = {
+          key,
+          promise: supabase.auth
+            .exchangeCodeForSession(code)
+            .then(({ error: exchangeError }) => ({
+              errorMessage: exchangeError
+                ? "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
+                : null,
+            }))
+            .catch(() => ({
+              errorMessage: "No se pudo verificar el enlace de recuperación.",
+            })),
+        };
+      }
       setIsExchanging(true);
-      supabase.auth
-        .exchangeCodeForSession(code)
-        .then(({ error: exchangeError }) => {
-          if (cancelled) return;
-          if (exchangeError) {
-            setLinkError(
-              "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setLinkError("No se pudo verificar el enlace de recuperación.");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setIsExchanging(false);
-        });
+      exchangePromiseRef.current.promise.then(({ errorMessage }) => {
+        if (cancelled) return;
+        if (errorMessage) setLinkError(errorMessage);
+        setIsExchanging(false);
+      });
     } else if (tokenHash && otpType === "recovery" && supabase) {
-      if (exchangedTokenRef.current === `hash:${tokenHash}`) return;
-      exchangedTokenRef.current = `hash:${tokenHash}`;
+      const key = `hash:${tokenHash}`;
+      if (!exchangePromiseRef.current || exchangePromiseRef.current.key !== key) {
+        exchangePromiseRef.current = {
+          key,
+          promise: supabase.auth
+            .verifyOtp({ token_hash: tokenHash, type: "recovery" })
+            .then(({ error: verifyError }) => ({
+              errorMessage: verifyError
+                ? "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
+                : null,
+            }))
+            .catch(() => ({
+              errorMessage: "No se pudo verificar el enlace de recuperación.",
+            })),
+        };
+      }
       setIsExchanging(true);
-      supabase.auth
-        .verifyOtp({ token_hash: tokenHash, type: "recovery" })
-        .then(({ error: verifyError }) => {
-          if (cancelled) return;
-          if (verifyError) {
-            setLinkError(
-              "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setLinkError("No se pudo verificar el enlace de recuperación.");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setIsExchanging(false);
-        });
+      exchangePromiseRef.current.promise.then(({ errorMessage }) => {
+        if (cancelled) return;
+        if (errorMessage) setLinkError(errorMessage);
+        setIsExchanging(false);
+      });
     } else if (supabase) {
       // If no code/token_hash and no access_token in hash, check if there is an active session
       supabase.auth.getSession().then(({ data }) => {
@@ -148,7 +153,7 @@ export default function ResetPasswordPage() {
 
         {linkError ? (
           <div style={{ marginTop: "1rem" }}>
-            <p className="form-message" style={{ color: "var(--red, #e74c3c)", marginBottom: "1rem" }}>{linkError}</p>
+            <p className="form-message" style={{ color: "var(--danger, #a34f3d)", marginBottom: "1rem" }}>{linkError}</p>
             <Link href="/" className="button button--green button--wide" style={{ textAlign: "center", display: "block" }}>
               Volver al inicio
             </Link>
@@ -157,12 +162,12 @@ export default function ResetPasswordPage() {
           <p className="form-message" style={{ marginTop: "1rem" }}>Verificando enlace de recuperación...</p>
         ) : message ? (
           <div style={{ marginTop: "1rem" }}>
-            <p className="form-message" style={{ color: "var(--green, #2ecc71)" }}>{message}</p>
+            <p className="form-message" style={{ color: "var(--pine, #245f52)" }}>{message}</p>
           </div>
         ) : (
           <>
             <p>Introduce tu nueva contraseña para acceder de nuevo a tu cuenta.</p>
-            <form onSubmit={submit}>
+            <form className="auth-form" onSubmit={submit}>
               <label>
                 Contraseña
                 <input
@@ -177,7 +182,7 @@ export default function ResetPasswordPage() {
               </label>
 
               {submitError && (
-                <p className="form-message" style={{ color: "var(--red, #e74c3c)", marginBottom: "0.75rem" }}>
+                <p className="form-message" style={{ color: "var(--danger, #a34f3d)", marginBottom: "0.75rem" }}>
                   {submitError}
                 </p>
               )}

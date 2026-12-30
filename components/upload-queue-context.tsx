@@ -67,7 +67,22 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
   const noticeExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSignedOutClear = useCallback(() => {
-    setJobs([]);
+    Object.values(dismissTimersRef.current).forEach(clearTimeout);
+    dismissTimersRef.current = {};
+    setJobs((prev) => {
+      prev.forEach((jobState) => {
+        jobState.job.items.forEach((item) => {
+          if (item.tempUrl.startsWith("blob:")) {
+            try {
+              URL.revokeObjectURL(item.tempUrl);
+            } catch {
+              /* ignore */
+            }
+          }
+        });
+      });
+      return [];
+    });
     setNotices([]);
   }, []);
 
@@ -178,7 +193,8 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
 
       const { data: freshSessionData } = await supabase.auth.getSession();
       const freshSession = freshSessionData?.session || job.session;
-      const uploadResults = await uploadPhotoBlobsBatch({
+      const completedTempIds = new Set<string>();
+      await uploadPhotoBlobsBatch({
         items: validItems.map((item, idx) => ({
           blob: compressedBlobs[idx],
           fileName: item.fileName,
@@ -190,63 +206,90 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
           expectedSummitId: job.expectedSummitId,
           takenOn: job.takenOn,
         },
-      });
+        onChunkUploaded: async (chunkResults, chunkIndices) => {
+          const chunkItems = chunkIndices.map((idx) => validItems[idx]);
+          const chunkBlobs = chunkIndices.map((idx) => compressedBlobs[idx]);
+          const serverInserted = chunkResults
+            .map((res) => res.insertedPhoto)
+            .filter((row): row is SummitPhoto => Boolean(row && row.id));
 
-      const serverInserted = uploadResults
-        .map((res) => res.insertedPhoto)
-        .filter((row): row is SummitPhoto => Boolean(row && row.id));
+          let insertedPhotos: SummitPhoto[];
+          if (serverInserted.length === chunkResults.length) {
+            insertedPhotos = serverInserted;
+          } else {
+            const rowsToInsert = chunkResults.map((res, idx) => ({
+              user_id: job.userId,
+              summit_id: job.expectedSummitId,
+              storage_path: res.storagePath,
+              public_url: res.publicUrl,
+              file_size: res.fileSize,
+              taken_on: job.takenOn,
+              shot_at: chunkItems[idx].shotAt,
+            }));
 
-      let insertedPhotos: SummitPhoto[];
-      if (serverInserted.length === uploadResults.length) {
-        insertedPhotos = serverInserted;
-      } else {
-        const rowsToInsert = uploadResults.map((res, idx) => ({
-          user_id: job.userId,
-          summit_id: job.expectedSummitId,
-          storage_path: res.storagePath,
-          public_url: res.publicUrl,
-          file_size: res.fileSize,
-          taken_on: job.takenOn,
-          shot_at: validItems[idx].shotAt,
-        }));
+            const { data: insertedData, error: dbError } = await supabase!
+              .from("summit_photos")
+              .insert(rowsToInsert)
+              .select();
 
-        const { data: insertedData, error: dbError } = await supabase
-          .from("summit_photos")
-          .insert(rowsToInsert)
-          .select();
-
-        if (dbError || !insertedData) {
-          throw new Error(dbError?.message || "No se pudieron guardar las fotos en la base de datos.");
-        }
-        insertedPhotos = insertedData as SummitPhoto[];
-      }
-
-      // Seed the Service Worker cache directly from the compressed local Blob so zero extra download occurs
-      await Promise.all(
-        insertedPhotos.map((row, idx) => {
-          const blob = compressedBlobs[idx];
-          const displayUrl = getPhotoDisplayUrl(row.public_url, row.storage_path);
-          return blob && displayUrl ? seedPhotoServiceWorkerCache(displayUrl, blob) : Promise.resolve();
-        })
-      );
-
-      job.onComplete({
-        inserted: insertedPhotos,
-        replacedTempIds: job.items.map((item) => item.tempId),
-      });
-
-      // Defer revoking blob: URLs briefly so swapped display URLs stay painted with zero flicker
-      setTimeout(() => {
-        job.items.forEach((item) => {
-          if (item.tempUrl.startsWith("blob:")) {
-            try {
-              URL.revokeObjectURL(item.tempUrl);
-            } catch {
-              /* ignore */
+            if (dbError || !insertedData) {
+              throw new Error(
+                dbError?.message || "No se pudieron guardar las fotos en la base de datos."
+              );
             }
+            insertedPhotos = insertedData as SummitPhoto[];
           }
-        });
-      }, 400);
+
+          await Promise.all(
+            insertedPhotos.map((row, idx) => {
+              const blob = chunkBlobs[idx];
+              const displayUrl = getPhotoDisplayUrl(row.public_url, row.storage_path);
+              return blob && displayUrl
+                ? seedPhotoServiceWorkerCache(displayUrl, blob)
+                : Promise.resolve();
+            })
+          );
+
+          const chunkTempIds = chunkItems.map((item) => item.tempId);
+          chunkTempIds.forEach((id) => completedTempIds.add(id));
+
+          job.onComplete({
+            inserted: insertedPhotos,
+            replacedTempIds: chunkTempIds,
+          });
+
+          setTimeout(() => {
+            chunkItems.forEach((item) => {
+              if (item.tempUrl.startsWith("blob:")) {
+                try {
+                  URL.revokeObjectURL(item.tempUrl);
+                } catch {
+                  /* ignore */
+                }
+              }
+            });
+          }, 400);
+
+          if (mountedRef.current) {
+            setJobs((prev) =>
+              prev.map((j) => {
+                if (j.id !== jobId) return j;
+                const remainingItems = j.job.items.filter(
+                  (it) => !completedTempIds.has(it.tempId)
+                );
+                return {
+                  ...j,
+                  uploadedCount: j.totalCount - remainingItems.length,
+                  job: {
+                    ...j.job,
+                    items: remainingItems,
+                  },
+                };
+              })
+            );
+          }
+        },
+      });
 
       if (mountedRef.current) {
         setJobs((prev) =>

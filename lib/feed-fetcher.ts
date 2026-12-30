@@ -125,7 +125,7 @@ export async function fetchCombinedFeed(
   // Parallel enrichment queries (custom experiences + companions + photos)
   const [customExpRes, companionsRes, uniquePhotos] = await Promise.all([
     customExpIds.length > 0
-      ? supabase.from("custom_experiences").select("id, name").in("id", customExpIds)
+      ? supabase.from("custom_experiences").select("id, name, sub_items").in("id", customExpIds)
       : Promise.resolve({ data: null }),
     tripGroupIds.length > 0
       ? supabase
@@ -141,8 +141,8 @@ export async function fetchCombinedFeed(
             end_date,
             created_at,
             updated_at,
-            companion_profile:profiles!record_companions_companion_id_fkey(id, username, avatar_url, is_public),
-            inviter_profile:profiles!record_companions_inviter_id_fkey(id, username, avatar_url, is_public)
+            companion_profile:profiles!record_companions_companion_id_fkey(id, username, avatar_url, is_public, is_test),
+            inviter_profile:profiles!record_companions_inviter_id_fkey(id, username, avatar_url, is_public, is_test)
           `
           )
           .in("trip_group_id", tripGroupIds)
@@ -156,9 +156,19 @@ export async function fetchCombinedFeed(
   ]);
 
   const customExperiences: Record<string, string> = {};
+  const customSubItemNames: Record<string, Record<string, string>> = {};
   if (customExpRes?.data) {
-    for (const ce of customExpRes.data) {
+    for (const ce of customExpRes.data as any[]) {
       customExperiences[ce.id] = ce.name;
+      if (Array.isArray(ce.sub_items) && ce.sub_items.length > 0) {
+        const subMap: Record<string, string> = {};
+        for (const sub of ce.sub_items) {
+          if (sub?.id && sub?.name) {
+            subMap[String(sub.id)] = String(sub.name);
+          }
+        }
+        customSubItemNames[ce.id] = subMap;
+      }
     }
   }
 
@@ -222,10 +232,18 @@ export async function fetchCombinedFeed(
       const gid = canonicalTripGroupMap.get(row.trip_group_id) || row.trip_group_id;
       if (!companionsByTripGroup[gid]) companionsByTripGroup[gid] = [];
       const bucket = companionsByTripGroup[gid];
-      if (row.companion_profile && !bucket.some((p) => p.id === row.companion_profile.id)) {
+      if (
+        row.companion_profile &&
+        !row.companion_profile.is_test &&
+        !bucket.some((p) => p.id === row.companion_profile.id)
+      ) {
         bucket.push(row.companion_profile);
       }
-      if (row.inviter_profile && !bucket.some((p) => p.id === row.inviter_profile.id)) {
+      if (
+        row.inviter_profile &&
+        !row.inviter_profile.is_test &&
+        !bucket.some((p) => p.id === row.inviter_profile.id)
+      ) {
         bucket.push(row.inviter_profile);
       }
     }
@@ -267,8 +285,11 @@ export async function fetchCombinedFeed(
         const title = entry
           ? entry.title
           : customExperiences[item.experience_id] || item.location_name || "Experiencia";
-        const subTitle =
-          entry && item.sub_item_id ? entry.subTitleById.get(item.sub_item_id) || "" : "";
+        const subTitle = item.sub_item_id
+          ? entry
+            ? entry.subTitleById.get(item.sub_item_id) || ""
+            : customSubItemNames[item.experience_id]?.[item.sub_item_id] || ""
+          : "";
         enriched = { ...item, experience_title: title, sub_item_title: subTitle };
       }
 

@@ -176,6 +176,7 @@ export function useRankingData({
         setEntries(effectiveCached);
         setLoading(false);
       } else if (!isBackground) {
+        setEntries([]);
         setLoading(true);
       }
 

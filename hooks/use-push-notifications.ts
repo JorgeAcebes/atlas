@@ -40,10 +40,11 @@ export function usePushNotifications() {
   const [error, setError] = useState<string | null>(null);
 
   const resolveAccessToken = useCallback(async (): Promise<string | null> => {
-    if (session?.access_token) return session.access_token;
-    if (!supabase) return null;
-    const { data } = await supabase.auth.getSession();
-    return data?.session?.access_token || null;
+    if (supabase) {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.access_token) return data.session.access_token;
+    }
+    return session?.access_token || null;
   }, [session?.access_token]);
 
   useEffect(() => {
@@ -69,14 +70,28 @@ export function usePushNotifications() {
     }
 
     let cancelled = false;
-    navigator.serviceWorker.ready
-      .then((reg) => reg.pushManager.getSubscription())
-      .then((sub) => {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => (reg ? reg.pushManager.getSubscription() : null))
+      .then(async (sub) => {
+        if (cancelled) return;
+        if (!sub || !supabase) {
+          setSubscribed(false);
+          return;
+        }
+        const { data, error: subErr } = await supabase
+          .from("push_subscriptions")
+          .select("id")
+          .eq("user_id", session.user.id)
+          .eq("endpoint", sub.endpoint)
+          .maybeSingle();
         if (!cancelled) {
-          setSubscribed(Boolean(sub));
+          setSubscribed(!subErr && Boolean(data));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setSubscribed(false);
+      });
 
     return () => {
       cancelled = true;
@@ -166,18 +181,20 @@ export function usePushNotifications() {
     setBusy(true);
     try {
       let endpoint: string | null = null;
+      let subscription: PushSubscription | null = null;
       if ("serviceWorker" in navigator) {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
-        if (subscription) {
-          endpoint = subscription.endpoint;
-          await subscription.unsubscribe();
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (registration) {
+          subscription = await registration.pushManager.getSubscription();
+          if (subscription) {
+            endpoint = subscription.endpoint;
+          }
         }
       }
 
       const token = await resolveAccessToken();
       if (token && endpoint) {
-        await fetch("/api/push/subscribe", {
+        const res = await fetch("/api/push/subscribe", {
           method: "DELETE",
           headers: {
             "Content-Type": "application/json",
@@ -185,6 +202,15 @@ export function usePushNotifications() {
           },
           body: JSON.stringify({ endpoint }),
         });
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          setError(data?.detail || data?.error || "No se pudo desactivar la suscripción en el servidor.");
+          return false;
+        }
+      }
+
+      if (subscription) {
+        await subscription.unsubscribe().catch(() => {});
       }
 
       setSubscribed(false);

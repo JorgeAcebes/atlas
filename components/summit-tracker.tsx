@@ -1677,7 +1677,7 @@ export function SummitTracker({
                     detail: "Personalizado",
                     note: "",
                     iconName: "Compass",
-                    subItems: custom.subItems,
+                    subItems: custom.sub_items || custom.subItems,
                     itemType: "experience",
                   };
                 }

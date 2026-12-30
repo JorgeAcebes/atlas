@@ -11,6 +11,10 @@ import {
   resolveSafeImageContentType,
 } from "@/lib/photo-security";
 import {
+  API_KEY_PREFIX,
+  authenticateApiRequest,
+} from "@/lib/api-auth";
+import {
   MEDIA_AUTH_COOKIE_NAME,
   extractCookieValue,
   verifyMediaAuthCookie,
@@ -29,7 +33,7 @@ const UUID_REGEX =
 const OWNER_PRIVACY_CACHE_TTL_MS = 30_000;
 const ownerPrivacyCache = new Map<
   string,
-  { isPublic: boolean; sharePhotos: boolean; fetchedAt: number }
+  { isPublic: boolean; sharePhotos: boolean; isTest: boolean; fetchedAt: number }
 >();
 
 function parseRequestedWidth(urlStr: string): {
@@ -117,7 +121,7 @@ async function authorizePhotoAccess(
   if (!privacy || now - privacy.fetchedAt > OWNER_PRIVACY_CACHE_TTL_MS) {
     const { data: ownerProfile, error } = await supabaseAdmin
       .from("profiles")
-      .select("is_public, share_photos")
+      .select("is_public, share_photos, is_test")
       .eq("id", ownerId)
       .maybeSingle();
 
@@ -131,17 +135,18 @@ async function authorizePhotoAccess(
     privacy = {
       isPublic: Boolean(ownerProfile.is_public),
       sharePhotos: ownerProfile.share_photos !== false,
+      isTest: Boolean(ownerProfile.is_test),
       fetchedAt: now,
     };
     if (ownerPrivacyCache.size > 1000) ownerPrivacyCache.clear();
     ownerPrivacyCache.set(ownerId, privacy);
   }
 
-  if (privacy.isPublic && privacy.sharePhotos) {
+  if (privacy.isPublic && privacy.sharePhotos && !privacy.isTest) {
     return { allowed: true, cacheMode: "public" };
   }
 
-  // Private profile or share_photos disabled -> require authenticated owner or accepted follower
+  // Private profile, is_test profile, or share_photos disabled -> require authenticated owner or accepted follower
   let viewerId: string | null = null;
   const mediaCookie = extractCookieValue(
     request.headers.get("cookie"),
@@ -153,11 +158,20 @@ async function authorizePhotoAccess(
   } else {
     const authHeader = request.headers.get("Authorization")?.trim();
     const bearerMatch = authHeader?.match(/^Bearer\s+(.+)$/i);
-    if (bearerMatch?.[1]) {
-      const { data: userData } = await supabaseAdmin.auth.getUser(
-        bearerMatch[1].trim()
-      );
-      viewerId = userData?.user?.id || null;
+    const bearerToken = bearerMatch?.[1]?.trim() || request.headers.get("X-API-Key")?.trim();
+    if (bearerToken) {
+      if (bearerToken.startsWith(API_KEY_PREFIX)) {
+        const apiAuth = await authenticateApiRequest(request, {
+          requiredScope: "read",
+          supabaseAdminOverride: supabaseAdmin,
+        });
+        if (apiAuth.ok && apiAuth.auth) {
+          viewerId = apiAuth.auth.userId;
+        }
+      } else {
+        const { data: userData } = await supabaseAdmin.auth.getUser(bearerToken);
+        viewerId = userData?.user?.id || null;
+      }
     }
   }
 
@@ -167,7 +181,7 @@ async function authorizePhotoAccess(
   if (viewerId === ownerId) {
     return { allowed: true, cacheMode: "private" };
   }
-  if (!privacy.sharePhotos) {
+  if (privacy.isTest || !privacy.sharePhotos) {
     return { allowed: false, status: 403 };
   }
 

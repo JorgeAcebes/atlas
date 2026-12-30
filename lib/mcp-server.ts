@@ -446,6 +446,7 @@ const MAX_MCP_BATCH_SIZE = 20;
 
 function parseOptionalFiniteNumber(value: unknown): number | null {
   if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "boolean" || typeof value === "object") return Number.NaN;
   const num = typeof value === "number" ? value : Number(value);
   return num;
 }

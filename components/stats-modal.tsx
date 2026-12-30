@@ -149,11 +149,14 @@ export function StatsModal({
 
   useEffect(() => {
     if (activeMode === "peaks" && !canShowPeaks) {
-      setActiveMode("countries");
+      if (canShowCountries) setActiveMode("countries");
+      else if (canShowExperiences) setActiveMode("experiences");
     } else if (activeMode === "countries" && !canShowCountries) {
-      setActiveMode("peaks");
+      if (canShowPeaks) setActiveMode("peaks");
+      else if (canShowExperiences) setActiveMode("experiences");
     } else if (activeMode === "experiences" && !canShowExperiences) {
-      setActiveMode(canShowCountries ? "countries" : "peaks");
+      if (canShowCountries) setActiveMode("countries");
+      else if (canShowPeaks) setActiveMode("peaks");
     }
   }, [activeMode, canShowPeaks, canShowCountries, canShowExperiences]);
 

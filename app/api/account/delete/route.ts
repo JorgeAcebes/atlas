@@ -26,7 +26,10 @@ async function listAllUserStoragePaths(
         .from(bucket)
         .list(currentPrefix, { limit: PAGE_SIZE, offset });
 
-      if (error || !items || items.length === 0) break;
+      if (error) {
+        throw new Error(`Storage list failed: ${error.message}`);
+      }
+      if (!items || items.length === 0) break;
 
       for (const item of items) {
         if (!item?.name) continue;
@@ -156,6 +159,17 @@ export async function POST(request: Request) {
       }
     }
 
+    // Delete the auth user FIRST so a failed deletion never destroys the user's media prematurely
+    const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(user.id);
+
+    if (deleteError) {
+      console.error("Error deleting auth user:", deleteError);
+      return NextResponse.json(
+        { error: "Error al borrar la cuenta." },
+        { status: 500 }
+      );
+    }
+
     // Recursively clean up legacy photos in Supabase Storage (including nested summitId subfolders)
     try {
       const pathsToDelete = await listAllUserStoragePaths(
@@ -170,42 +184,18 @@ export async function POST(request: Request) {
             "Error removing legacy Supabase photos during account deletion:",
             removeErr.message
           );
-          return NextResponse.json(
-            { error: "No se pudieron eliminar tus fotografías. Inténtalo de nuevo más tarde." },
-            { status: 503 }
-          );
         }
       }
     } catch (storageErr) {
       console.error("Error cleaning up user photos during account deletion:", storageErr);
-      return NextResponse.json(
-        { error: "No se pudieron eliminar tus fotografías. Inténtalo de nuevo más tarde." },
-        { status: 503 }
-      );
     }
 
-    // Clean up all Cloudflare R2 objects (photos & avatars) under user's prefix — fail closed on error
-    const r2Ok = await deleteR2Prefix(`${user.id}/`);
+    // Clean up all Cloudflare R2 objects (photos & avatars) and staging uploads
+    const r2Ok = await deleteR2Prefix(`${user.id}/`).catch(() => false);
     if (!r2Ok) {
-      console.error("R2 prefix deletion failed for user:", user.id);
-      return NextResponse.json(
-        { error: "No se pudieron eliminar tus archivos de almacenamiento. Inténtalo de nuevo." },
-        { status: 503 }
-      );
+      console.error("R2 prefix deletion failed after deleting user:", user.id);
     }
-
-    // Clean up any unconfirmed staging uploads for this user (best-effort)
     await deleteR2Prefix(`staging/${user.id}/`).catch(() => {});
-
-    const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(user.id);
-
-    if (deleteError) {
-      console.error("Error deleting auth user:", deleteError);
-      return NextResponse.json(
-        { error: "Error al borrar la cuenta." },
-        { status: 500 }
-      );
-    }
 
     return NextResponse.json({ success: true });
   } catch (err) {

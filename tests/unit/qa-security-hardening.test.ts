@@ -8,6 +8,8 @@ import {
   verifyMediaAuthCookie,
 } from "@/lib/media-auth";
 import { purgeLocalAtlasUserStorage } from "@/lib/events";
+import { isUnknownDate } from "@/lib/date-utils";
+import { buildAllTimelines } from "@/lib/stats-calculations";
 import { handleMcpGet, handleMcpPost } from "@/lib/mcp-server";
 
 const r2ViewMocks = vi.hoisted(() => ({
@@ -163,6 +165,16 @@ describe("QA Security Hardening Regressions", () => {
       { params: Promise.resolve({ path: [ownerId, "country-jp", "photo.webp"] }) }
     );
     expect(cbRes.status).toBe(400);
+
+    // 5. Public is_test profile photo MUST still return 403 to anonymous callers
+    const testOwnerId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    supabaseViewMocks.ownerProfile = { is_public: true, share_photos: true, is_test: true };
+    supabaseViewMocks.connectionRow = null;
+    const testRes = await GET(
+      new Request(`https://atlas-log.vercel.app/api/photos/view/${testOwnerId}/country-jp/photo.webp`),
+      { params: Promise.resolve({ path: [testOwnerId, "country-jp", "photo.webp"] }) }
+    );
+    expect(testRes.status).toBe(403);
   });
 
   it("MCP server rejects untrusted Origin headers with 403 and allows same-origin or missing Origin", async () => {
@@ -235,12 +247,10 @@ describe("QA Security Hardening Regressions", () => {
     expect(sql).toContain("DROP TABLE IF EXISTS public.feed_likes");
   });
 
-  it("isUnknownDate handles 1901-01-01 locally and buildAllTimelines includes UUID custom experiences", async () => {
-    const { isUnknownDate } = await import("@/lib/date-utils");
+  it("isUnknownDate handles 1901-01-01 locally and buildAllTimelines includes UUID custom experiences", () => {
     expect(isUnknownDate("1900-01-01")).toBe(true);
     expect(isUnknownDate("1901-01-01")).toBe(false);
 
-    const { buildAllTimelines } = await import("@/lib/stats-calculations");
     const uuidExpId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     const { experiencesTimeline } = buildAllTimelines(
       [

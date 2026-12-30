@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
@@ -77,6 +77,29 @@ export function PhotoModals({
   onBatchDeletePhotos,
   onSaveEditedPhoto,
 }: PhotoModalsProps) {
+  useEffect(() => {
+    if (!lightboxCaptionModalOpen && !assignToRecordModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (assignToRecordModalOpen) {
+        setAssignToRecordModalOpen(false);
+      } else if (lightboxCaptionModalOpen) {
+        setLightboxCaptionModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [
+    lightboxCaptionModalOpen,
+    assignToRecordModalOpen,
+    setAssignToRecordModalOpen,
+    setLightboxCaptionModalOpen,
+  ]);
+
   return (
     <>
       {lightboxPhoto && (
@@ -186,11 +209,7 @@ export function PhotoModals({
                     </button>
                     <button
                       type="button"
-                      className="button confirm-dialog-btn"
-                      style={{
-                        backgroundColor: "var(--pine, #245f52)",
-                        color: "#ffffff",
-                      }}
+                      className="button button--green confirm-dialog-btn"
                       onClick={onSaveCaption}
                       disabled={saving}
                     >

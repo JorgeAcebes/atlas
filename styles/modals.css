@@ -242,6 +242,15 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
 }
 
+.mode-experiences input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+  opacity: 0.78;
+}
+
+details.subitem-details[open] > summary .details-chevron {
+  transform: rotate(90deg);
+}
+
 input[type="text"]:focus,
 input[type="url"]:focus,
 input[type="email"]:focus,
@@ -869,7 +878,8 @@ input[type="text"].profile-settings-input {
 
 @media (max-width: 768px) {
   .toast {
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(138px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 100020;
   }
 }
 
@@ -937,7 +947,8 @@ input[type="text"].profile-settings-input {
     right: 16px;
     max-width: none;
     align-items: center;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+    z-index: 100010;
   }
 }
 

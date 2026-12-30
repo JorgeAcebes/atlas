@@ -163,7 +163,7 @@ export function TrackerInfoPanel({
             <div style={{ marginTop: "16px" }}>
               {selected.subItems && selected.subItems.length > 0 ? (
                 <div style={{ marginTop: 16 }}>
-                  <h4 style={{ marginBottom: 8, fontSize: "0.9rem", color: "var(--foreground)" }}>
+                  <h4 style={{ marginBottom: 8, fontSize: "0.9rem", color: "var(--ink)" }}>
                     Desglose:
                   </h4>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -191,7 +191,7 @@ export function TrackerInfoPanel({
                               justifyContent: "space-between",
                               alignItems: "center",
                               padding: "12px 12px",
-                              background: "var(--surface)",
+                              background: "var(--sand)",
                               borderRadius: "6px",
                               border: "1px solid var(--line)",
                             }}
@@ -239,7 +239,7 @@ export function TrackerInfoPanel({
                             display: "flex",
                             flexDirection: "column",
                             padding: "12px 12px",
-                            background: "var(--surface)",
+                            background: "var(--sand)",
                             borderRadius: "6px",
                             border: "1px solid var(--line)",
                           }}

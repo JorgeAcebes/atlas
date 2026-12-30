@@ -48,8 +48,39 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 function parseOptionalCoord(value: unknown): number | null {
   if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "boolean" || typeof value === "object") {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "coordinates_required",
+      title: "Coordenadas inválidas",
+      detail: "Las coordenadas 'lat' y 'lng' deben ser números finitos válidos.",
+    });
+  }
   const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "coordinates_required",
+      title: "Coordenadas inválidas",
+      detail: "Las coordenadas 'lat' y 'lng' deben ser números finitos válidos.",
+    });
+  }
   return num;
+}
+
+const MAX_NOTES_LENGTH = 5000;
+const MAX_LABEL_LENGTH = 200;
+
+function validateMaxLength(value: string | null, max: number, fieldName: string): string | null {
+  if (value && value.length > max) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "field_too_long",
+      title: `Campo '${fieldName}' demasiado largo`,
+      detail: `El campo '${fieldName}' no puede superar los ${max} caracteres.`,
+    });
+  }
+  return value;
 }
 
 function deriveConvertedStorageKey(originalKey: string, contentType: string): string {
@@ -832,20 +863,27 @@ export async function upsertUserRecord(
     }
   }
 
-  const notes =
-    typeof input.notes === "string" && input.notes.trim()
-      ? input.notes.trim()
-      : null;
+  const notes = validateMaxLength(
+    typeof input.notes === "string" && input.notes.trim() ? input.notes.trim() : null,
+    MAX_NOTES_LENGTH,
+    "notes"
+  );
   const link = normalizeOptionalLink(input.link);
-  const linkName =
+  const linkName = validateMaxLength(
     typeof input.link_name === "string" && input.link_name.trim()
       ? input.link_name.trim()
-      : null;
+      : null,
+    MAX_LABEL_LENGTH,
+    "link_name"
+  );
   const link2 = normalizeOptionalLink(input.link_2);
-  const linkName2 =
+  const linkName2 = validateMaxLength(
     typeof input.link_name_2 === "string" && input.link_name_2.trim()
       ? input.link_name_2.trim()
-      : null;
+      : null,
+    MAX_LABEL_LENGTH,
+    "link_name_2"
+  );
 
   if (target.itemType === "experience") {
     const lat = parseOptionalCoord(input.lat);
@@ -878,10 +916,13 @@ export async function upsertUserRecord(
       }
     }
 
-    const locationName =
+    const locationName = validateMaxLength(
       typeof input.location_name === "string" && input.location_name.trim()
         ? input.location_name.trim()
-        : null;
+        : null,
+      MAX_LABEL_LENGTH,
+      "location_name"
+    );
 
     if (input.record_id) {
       if (!UUID_REGEX.test(input.record_id)) {
@@ -893,7 +934,7 @@ export async function upsertUserRecord(
         });
       }
 
-      const { data: updated, error } = await auth.supabase
+      let updateQuery = auth.supabase
         .from("experience_records")
         .update({
           achieved_on: achievedOn,
@@ -909,7 +950,13 @@ export async function upsertUserRecord(
         })
         .eq("id", input.record_id)
         .eq("user_id", auth.userId)
-        .eq("experience_id", target.baseId)
+        .eq("experience_id", target.baseId);
+
+      updateQuery = target.subItemId
+        ? updateQuery.eq("sub_item_id", target.subItemId)
+        : updateQuery.is("sub_item_id", null);
+
+      const { data: updated, error } = await updateQuery
         .select()
         .maybeSingle();
 
@@ -1659,39 +1706,29 @@ export async function confirmPhotoUploadIntent(
       : payload.storagePath);
 
   const adminClient = getServiceAdminClient(auth);
-  // Atomic single-use claim on upload_intents when available
-  if (payload.jti) {
+  let intentDeclaredBytes = 0;
+  let claimedIntent = false;
+
+  const releaseIntentClaim = async () => {
+    if (!claimedIntent || !payload.jti) return;
+    claimedIntent = false;
     try {
-      const claimRes = await adminClient
+      await adminClient
         .from("upload_intents")
-        .update({ status: "confirming" })
+        .update({ status: "pending" })
         .eq("id", payload.jti)
         .eq("user_id", auth.userId)
-        .eq("status", "pending")
-        .select("id")
-        .maybeSingle();
-
-      // Only treat null as conflict if the table actually exists and returned no error
-      if (!claimRes?.error && claimRes?.data === null) {
-        // Check whether a row existed in another state (prevents false positive on minimal mocks)
-        const existingIntent = await adminClient
-          .from("upload_intents")
-          .select("status")
-          .eq("id", payload.jti)
-          .maybeSingle();
-        if (existingIntent?.data && existingIntent.data.status !== "pending") {
-          throw new AtlasServiceError({
-            status: 409,
-            code: "upload_already_confirmed",
-            title: "Subida ya confirmada",
-            detail: "Este upload_token ya fue confirmado o está en proceso.",
-          });
-        }
-      }
-    } catch (err) {
-      if (err instanceof AtlasServiceError) throw err;
+        .eq("status", "confirming");
+    } catch {
+      /* ignore */
     }
-  }
+  };
+
+  // Validate target & fetch staging object before claiming intent to avoid permanent 'confirming' lock
+  const target = await resolveTargetItem(
+    { summit_id: payload.summitId, sub_item_id: payload.subItemId },
+    auth
+  );
 
   // Fallback replay protection on summit_photos (original & converted .webp key)
   const deterministicWebpKey = deriveConvertedStorageKey(intendedFinalBase, "image/webp");
@@ -1731,6 +1768,21 @@ export async function confirmPhotoUploadIntent(
     });
   }
 
+  const existingCountBefore = await countExistingRecordPhotos(
+    auth.supabase,
+    auth.userId,
+    target,
+    payload.takenOn
+  );
+  if (existingCountBefore >= MAX_PHOTOS_PER_RECORD) {
+    throw new AtlasServiceError({
+      status: 409,
+      code: "photo_limit_exceeded",
+      title: "Límite de fotos por registro alcanzado",
+      detail: `Este registro ya alcanzó el máximo de ${MAX_PHOTOS_PER_RECORD} fotos.`,
+    });
+  }
+
   const rawName = intendedFinalBase.split("/").pop() || "photo.webp";
   let optimized;
   try {
@@ -1748,17 +1800,69 @@ export async function confirmPhotoUploadIntent(
     throw err;
   }
 
+  // Atomic single-use claim on upload_intents when available
+  if (payload.jti) {
+    try {
+      const claimRes = await adminClient
+        .from("upload_intents")
+        .update({ status: "confirming" })
+        .eq("id", payload.jti)
+        .eq("user_id", auth.userId)
+        .eq("status", "pending")
+        .select("id, declared_bytes")
+        .maybeSingle();
+
+      if (!claimRes?.error && claimRes?.data) {
+        claimedIntent = true;
+        intentDeclaredBytes = Number((claimRes.data as any).declared_bytes || 0);
+      } else if (!claimRes?.error && claimRes?.data === null) {
+        // Check whether a row existed in another state (prevents false positive on minimal mocks)
+        const existingIntent = await adminClient
+          .from("upload_intents")
+          .select("status")
+          .eq("id", payload.jti)
+          .maybeSingle();
+        if (existingIntent?.data && existingIntent.data.status !== "pending") {
+          throw new AtlasServiceError({
+            status: 409,
+            code: "upload_already_confirmed",
+            title: "Subida ya confirmada",
+            detail: "Este upload_token ya fue confirmado o está en proceso.",
+          });
+        }
+      }
+    } catch (err) {
+      if (err instanceof AtlasServiceError) throw err;
+    }
+  }
+
+  // Avoid double-counting this intent's own declared_bytes during the 9.5 GB check
+  const incrementalBytes = Math.max(0, optimized.fileSize - intentDeclaredBytes);
+  const storageCheck = await checkStorageLimit(incrementalBytes, adminClient);
+  if (!storageCheck.allowed) {
+    await releaseIntentClaim();
+    throw new AtlasServiceError({
+      status: 507,
+      code: "storage_limit_exceeded",
+      title: "Límite de almacenamiento alcanzado",
+      detail:
+        "Límite de almacenamiento alcanzado (9,5 GB). Se han bloqueado nuevas subidas.",
+    });
+  }
+
   // ALWAYS write the Sharp-sanitized buffer to the final non-staging key
   // so EXIF/GPS metadata and trailing polyglot bytes are guaranteed stripped.
   const finalKey = deriveConvertedStorageKey(intendedFinalBase, optimized.contentType);
-  const r2Res = await uploadToR2WithRetry({
-    key: finalKey,
-    buffer: optimized.buffer,
-    contentType: optimized.contentType,
-  });
-
-  if (payload.storagePath !== r2Res.storagePath) {
-    await deleteR2Object(payload.storagePath).catch(() => {});
+  let r2Res;
+  try {
+    r2Res = await uploadToR2WithRetry({
+      key: finalKey,
+      buffer: optimized.buffer,
+      contentType: optimized.contentType,
+    });
+  } catch (err) {
+    await releaseIntentClaim();
+    throw err;
   }
 
   const finalStoragePath = r2Res.storagePath;
@@ -1768,39 +1872,6 @@ export async function confirmPhotoUploadIntent(
     r2Res.storagePath,
     input.baseUrl
   );
-
-  const target = await resolveTargetItem(
-    { summit_id: payload.summitId, sub_item_id: payload.subItemId },
-    auth
-  );
-
-  const existingCount = await countExistingRecordPhotos(
-    auth.supabase,
-    auth.userId,
-    target,
-    payload.takenOn
-  );
-  if (existingCount >= MAX_PHOTOS_PER_RECORD) {
-    await deleteR2Object(finalStoragePath).catch(() => {});
-    throw new AtlasServiceError({
-      status: 409,
-      code: "photo_limit_exceeded",
-      title: "Límite de fotos por registro alcanzado",
-      detail: `Este registro ya alcanzó el máximo de ${MAX_PHOTOS_PER_RECORD} fotos.`,
-    });
-  }
-
-  const storageCheck = await checkStorageLimit(optimized.fileSize, adminClient);
-  if (!storageCheck.allowed) {
-    await deleteR2Object(finalStoragePath).catch(() => {});
-    throw new AtlasServiceError({
-      status: 507,
-      code: "storage_limit_exceeded",
-      title: "Límite de almacenamiento alcanzado",
-      detail:
-        "Límite de almacenamiento alcanzado (9,5 GB). Se han bloqueado nuevas subidas.",
-    });
-  }
 
   const { data: insertedPhoto, error: dbError } = await adminClient
     .from("summit_photos")
@@ -1828,6 +1899,7 @@ export async function confirmPhotoUploadIntent(
       });
     }
     await deleteR2Object(finalStoragePath).catch(() => {});
+    await releaseIntentClaim();
     if (
       dbError?.code === "P0001" &&
       String(dbError?.message || "").includes("Maximum of 4 photos")
@@ -1845,6 +1917,11 @@ export async function confirmPhotoUploadIntent(
       title: "Error al confirmar foto",
       detail: "No se pudo guardar la foto en la base de datos.",
     });
+  }
+
+  // Delete staging object only AFTER the DB commit has succeeded
+  if (payload.storagePath !== finalStoragePath) {
+    await deleteR2Object(payload.storagePath).catch(() => {});
   }
 
   if (payload.jti) {
@@ -1913,6 +1990,14 @@ export async function updateUserPhotoCaption(
   auth: AuthenticatedApiContext,
   params: { photo_id: string; caption: string | null; baseUrl: string }
 ) {
+  if (!UUID_REGEX.test(params.photo_id)) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "invalid_id",
+      title: "Identificador inválido",
+      detail: "photo_id debe tener formato UUID válido.",
+    });
+  }
   const nextCaption = normalizeCaption(params.caption);
   const { data, error } = await auth.supabase
     .from("summit_photos")
@@ -1947,6 +2032,14 @@ export async function deleteUserPhoto(
   auth: AuthenticatedApiContext,
   params: { photo_id: string }
 ) {
+  if (!UUID_REGEX.test(params.photo_id)) {
+    throw new AtlasServiceError({
+      status: 400,
+      code: "invalid_id",
+      title: "Identificador inválido",
+      detail: "photo_id debe tener formato UUID válido.",
+    });
+  }
   const { data: existing, error: fetchErr } = await auth.supabase
     .from("summit_photos")
     .select("id, storage_path")

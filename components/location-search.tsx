@@ -24,6 +24,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastSelectedRef = useRef<string>(value);
@@ -56,6 +57,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
     setResults([]);
     setIsOpen(false);
     setIsLoading(false);
+    setSearchError(null);
     onSelect(lat, lng, name);
     inputRef.current?.blur();
   }, [cancelPendingRequest, onChange, onSelect]);
@@ -71,10 +73,19 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
       pendingEnterSelectRef.current = true;
     }
     setIsLoading(true);
+    setSearchError(null);
     try {
       const res = await fetch(`/api/geocoding?q=${encodeURIComponent(trimmed)}`, {
         signal: controller.signal,
       });
+      if (!res.ok) {
+        if (controller.signal.aborted) return;
+        pendingEnterSelectRef.current = false;
+        setResults([]);
+        setSearchError("No se pudo buscar la ubicación. Inténtalo de nuevo.");
+        setIsOpen(true);
+        return;
+      }
       const data = await res.json();
       if (controller.signal.aborted) return;
       if (Array.isArray(data)) {
@@ -85,16 +96,21 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
           return;
         }
         setResults(data);
+        setSearchError(null);
         setIsOpen(true);
       } else {
         pendingEnterSelectRef.current = false;
         setResults([]);
+        setSearchError("No se pudo buscar la ubicación. Inténtalo de nuevo.");
+        setIsOpen(true);
       }
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return;
       console.error("Error searching location:", err);
       pendingEnterSelectRef.current = false;
       setResults([]);
+      setSearchError("No se pudo buscar la ubicación. Inténtalo de nuevo.");
+      setIsOpen(true);
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
@@ -124,6 +140,7 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
     if (trimmed.length < 3 || value === lastSelectedRef.current) {
       cancelPendingRequest();
       setResults([]);
+      setSearchError(null);
       setIsLoading(false);
       return;
     }
@@ -191,6 +208,29 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
           <div style={{ position: 'absolute', right: 12, width: 16, height: 16, border: '2px solid var(--line)', borderTopColor: 'var(--pine)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
         )}
       </div>
+
+      {isOpen && searchError && results.length === 0 && (
+        <div
+          role="alert"
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            marginTop: 4,
+            padding: '10px 12px',
+            background: 'var(--paper)',
+            border: '1px solid var(--line)',
+            borderRadius: 8,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
+            color: 'var(--danger, #a34f3d)',
+            fontSize: '0.85rem',
+            zIndex: 9999,
+          }}
+        >
+          {searchError}
+        </div>
+      )}
 
       {isOpen && results.length > 0 && (
         <div style={{

@@ -63,6 +63,11 @@ export function RankingTab({
   });
   const prevControlledModeRef = useRef(controlledMode);
   const [scope, setScope] = useState<ScopeFilter>("all");
+  useEffect(() => {
+    if (!session && scope === "following") {
+      setScope("all");
+    }
+  }, [session, scope]);
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
@@ -494,6 +499,7 @@ export function RankingTab({
             setStatsOpen(false);
           }}
           onGoToRecord={(summitId) => {
+            closeAllStatsHistory();
             setStatsOpen(false);
             const loc = getLocationInfo(summitId);
             const cleanId = summitId.split("::")[0];

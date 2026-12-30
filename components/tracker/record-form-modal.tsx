@@ -419,7 +419,7 @@ export function RecordFormModal({
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 4 }}>
           {isSelectedExperience && selected.iconName && (
-            <span style={{ color: "var(--foreground)" }}>
+            <span style={{ color: "var(--ink)" }}>
               {getIconComponent(selected.iconName, 26)}
             </span>
           )}

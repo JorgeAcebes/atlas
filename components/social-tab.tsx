@@ -138,7 +138,7 @@ export function SocialTab({
     }
     const handleHash = () => {
       const hash = window.location.hash;
-      setStatsOpen(hash === "#estadisticas" || hash === "#galeria" || hash === "#lightbox");
+      setStatsOpen(hash === "#estadisticas" || hash === "#galeria");
     };
     handleHash();
     window.addEventListener("hashchange", handleHash);
@@ -620,6 +620,7 @@ export function SocialTab({
             setStatsOpen(false);
           }}
           onGoToRecord={(summitId) => {
+            closeAllStatsHistory();
             setStatsOpen(false);
             const loc = getLocationInfo(summitId);
             const cleanId = summitId.split("::")[0];
@@ -629,7 +630,7 @@ export function SocialTab({
             const targetPath = isPeak
               ? `/picos#panel=${encodeURIComponent(cleanId)}`
               : loc.type === "experience"
-                ? `/?exp=${encodeURIComponent(cleanId)}#panel=${encodeURIComponent(cleanId)}`
+                ? `/?exp=${encodeURIComponent(cleanId)}#panel=${encodeURIComponent(summitId)}`
                 : `/#panel=${encodeURIComponent(cleanId)}`;
             if (onNavigate) onNavigate(targetPath);
             else window.location.href = targetPath;

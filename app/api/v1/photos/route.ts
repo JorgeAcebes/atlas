@@ -36,8 +36,8 @@ export async function GET(request: Request) {
 
 function parseOptionalNumber(val: unknown): number | null {
   if (val === undefined || val === null || val === "") return null;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : null;
+  if (typeof val === "boolean" || typeof val === "object") return Number.NaN;
+  return Number(val);
 }
 
 function parseOptionalBoolean(val: unknown, defaultVal: boolean): boolean {
@@ -118,7 +118,10 @@ export async function POST(request: Request) {
         date_unknown: parseOptionalBoolean(str("date_unknown"), false),
         caption: str("caption"),
         shot_at: str("shot_at"),
-        auto_create_record: parseOptionalBoolean(str("auto_create_record"), true),
+        auto_create_record: parseOptionalBoolean(
+          str("auto_create_record"),
+          guard.auth.scopes.includes("records:write")
+        ),
         notes: str("notes"),
         end_date: str("end_date"),
         link: str("link"),
@@ -209,7 +212,9 @@ export async function POST(request: Request) {
         caption: typeof body?.caption === "string" ? body.caption : null,
         shot_at: typeof body?.shot_at === "string" ? body.shot_at : null,
         auto_create_record:
-          body?.auto_create_record === undefined ? true : Boolean(body.auto_create_record),
+          body?.auto_create_record === undefined
+            ? guard.auth.scopes.includes("records:write")
+            : Boolean(body.auto_create_record),
         notes: typeof body?.notes === "string" ? body.notes : null,
         end_date: typeof body?.end_date === "string" ? body.end_date : null,
         link: typeof body?.link === "string" ? body.link : null,

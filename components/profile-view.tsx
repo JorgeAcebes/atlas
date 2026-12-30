@@ -275,14 +275,23 @@ export function ProfileView({
   const targetEnablePeaks = !profile || profile.enable_peaks !== false;
   const targetEnableCountries = !profile || profile.enable_countries !== false;
 
-  const effectiveEnablePeaks = viewerEnablePeaks && targetEnablePeaks;
-  const effectiveEnableCountries = viewerEnableCountries && targetEnableCountries;
+  const rawEffectiveEnablePeaks = viewerEnablePeaks && targetEnablePeaks;
+  const rawEffectiveEnableCountries = viewerEnableCountries && targetEnableCountries;
+  const hasAnySharedMode = rawEffectiveEnablePeaks || rawEffectiveEnableCountries;
+  const effectiveEnablePeaks = hasAnySharedMode ? rawEffectiveEnablePeaks : targetEnablePeaks;
+  const effectiveEnableCountries = hasAnySharedMode
+    ? rawEffectiveEnableCountries
+    : targetEnableCountries || !targetEnablePeaks;
 
   const activeMode =
     mode === "peaks" && !effectiveEnablePeaks
-      ? "countries"
+      ? effectiveEnableCountries
+        ? "countries"
+        : "peaks"
       : mode === "countries" && !effectiveEnableCountries
-      ? "peaks"
+      ? effectiveEnablePeaks
+        ? "peaks"
+        : "countries"
       : mode;
 
   return (
