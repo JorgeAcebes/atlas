@@ -84,7 +84,7 @@ Endpoint: \`${cleanBase}/mcp\` (JSON-RPC 2.0 over HTTP POST)
 
 | Tool | Auth / Scope | Purpose |
 | :--- | :--- | :--- |
-| \`search_catalog\` | Public (optional auth for custom experiences) | Search countries (\`196\`), Spanish provincial peaks (\`47\` unique peaks / \`52\` demarcations), or experiences. |
+| \`search_catalog\` | Authenticated (\`read\` for custom experiences) | Search countries (\`196\`), Spanish provincial peaks (\`47\` unique peaks / \`52\` demarcations), or experiences. |
 | \`get_my_profile\` | \`read\` | Get authenticated user profile, modality flags, and progress counts. |
 | \`list_my_records\` | \`read\` | List logged country visits, peak ascents, and experiences with attached photos. |
 | \`upsert_record\` | \`records:write\` | Create or update a country visit, peak ascent, or experience record. |

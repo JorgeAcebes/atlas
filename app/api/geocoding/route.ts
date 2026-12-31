@@ -31,9 +31,11 @@ function setCachedGeocode(key: string, data: unknown): void {
 }
 
 export async function GET(request: Request) {
+  let isReverse = false;
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type") || "search";
+    isReverse = type === "reverse";
 
     const ip = getClientIp(request);
     const rateCheck = await checkDistributedRateLimit(
@@ -155,8 +157,15 @@ export async function GET(request: Request) {
         "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
       },
     });
-  } catch (err) {
+  } catch (err: any) {
     console.error("Geocoding proxy error:", err);
+    if (isReverse) {
+      const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+      return NextResponse.json(
+        { error: "Geocoding upstream unavailable" },
+        { status: isTimeout ? 504 : 502 }
+      );
+    }
     return NextResponse.json([]);
   }
 }

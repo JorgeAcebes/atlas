@@ -1,7 +1,42 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getFocusableElements, getTopmostActiveDialog, trapFocusKeydown } from "@/lib/focus-trap";
+import {
+  getFocusableElements,
+  getTopmostActiveDialog,
+  getVisibleActiveDialogs,
+  trapFocusKeydown,
+} from "@/lib/focus-trap";
+
+const DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"]';
+
+function isDialogRelevantMutation(mutation: MutationRecord): boolean {
+  if (mutation.type === "childList") {
+    for (const node of Array.from(mutation.addedNodes)) {
+      if (node instanceof HTMLElement && (node.matches(DIALOG_SELECTOR) || node.querySelector(DIALOG_SELECTOR))) {
+        return true;
+      }
+    }
+    for (const node of Array.from(mutation.removedNodes)) {
+      if (node instanceof HTMLElement && (node.matches(DIALOG_SELECTOR) || node.querySelector(DIALOG_SELECTOR))) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (mutation.type === "attributes" && mutation.target instanceof HTMLElement) {
+    const target = mutation.target;
+    if (mutation.attributeName === "role" || mutation.attributeName === "aria-modal") {
+      return true;
+    }
+    return Boolean(
+      target.matches(DIALOG_SELECTOR) ||
+        target.closest(DIALOG_SELECTOR) ||
+        target.querySelector(DIALOG_SELECTOR)
+    );
+  }
+  return false;
+}
 
 /**
  * Global keyboard focus trap & focus restoration for `[role="dialog"][aria-modal="true"]` modals.
@@ -13,15 +48,18 @@ export function ModalFocusTrap() {
   useEffect(() => {
     if (typeof document === "undefined") return;
 
+    let rafId: number | null = null;
+
     const syncDialogState = () => {
-      const topmost = getTopmostActiveDialog(document);
-      const count = document.querySelectorAll('[role="dialog"][aria-modal="true"]').length;
+      const visibleDialogs = getVisibleActiveDialogs(document);
+      const count = visibleDialogs.length;
+      const topmost = count > 0 ? getTopmostActiveDialog(document) : null;
       const prevCount = activeDialogCountRef.current;
       activeDialogCountRef.current = count;
 
       if (count > 0 && prevCount === 0) {
         const active = document.activeElement as HTMLElement | null;
-        if (active && !active.closest('[role="dialog"][aria-modal="true"]')) {
+        if (active && !active.closest(DIALOG_SELECTOR)) {
           restoreTargetRef.current = active;
         }
       }
@@ -58,6 +96,14 @@ export function ModalFocusTrap() {
       }
     };
 
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        syncDialogState();
+      });
+    };
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const topmost = getTopmostActiveDialog(document);
@@ -69,7 +115,11 @@ export function ModalFocusTrap() {
 
     const observer =
       typeof MutationObserver !== "undefined"
-        ? new MutationObserver(() => syncDialogState())
+        ? new MutationObserver((mutations) => {
+            if (mutations.some(isDialogRelevantMutation)) {
+              scheduleSync();
+            }
+          })
         : null;
     if (observer && document.body) {
       observer.observe(document.body, {
@@ -84,6 +134,7 @@ export function ModalFocusTrap() {
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       observer?.disconnect();
     };
   }, []);

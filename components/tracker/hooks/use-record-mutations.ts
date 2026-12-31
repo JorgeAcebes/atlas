@@ -108,7 +108,7 @@ export function useRecordMutations({
         confirmText: "Quitar",
         onConfirm: async () => {
           if (!supabase || !session) return;
-          const prevSnapshot = ascents;
+          const removedItem = ascents.find((a) => a.summit_id === targetId && a.is_wishlist);
           setAscents((prev) =>
             prev.filter((a) => !(a.summit_id === targetId && a.is_wishlist))
           );
@@ -119,7 +119,13 @@ export function useRecordMutations({
             .delete()
             .match({ user_id: session.user.id, summit_id: targetId, is_wishlist: true });
           if (error) {
-            setAscents(prevSnapshot);
+            if (removedItem) {
+              setAscents((prev) =>
+                prev.some((a) => a.summit_id === targetId && a.is_wishlist)
+                  ? prev
+                  : [removedItem, ...prev]
+              );
+            }
             setNotice(formatOfflineAwareError(error, error.message));
           }
         },
@@ -133,23 +139,24 @@ export function useRecordMutations({
     }
 
     const finalDate = getLocalIsoDate();
-    const prevSnapshot = ascents;
+    const targetSummitId = selected.id;
+    const prevWishlistItem = ascents.find((a) => a.summit_id === targetSummitId && a.is_wishlist);
     setAscents((prev) => [
       {
-        summit_id: selected.id,
+        summit_id: targetSummitId,
         achieved_on: finalDate,
         end_date: null,
         notes: null,
         is_wishlist: true,
       },
-      ...prev.filter((a) => !(a.summit_id === selected.id && a.is_wishlist)),
+      ...prev.filter((a) => !(a.summit_id === targetSummitId && a.is_wishlist)),
     ]);
     setNotice("¡Añadido a tu lista de deseos!");
 
     const { error } = await supabase.from("ascents").upsert(
       {
         user_id: session.user.id,
-        summit_id: selected.id,
+        summit_id: targetSummitId,
         achieved_on: finalDate,
         end_date: null,
         notes: null,
@@ -158,7 +165,10 @@ export function useRecordMutations({
       { onConflict: "user_id,summit_id,achieved_on" }
     );
     if (error) {
-      setAscents(prevSnapshot);
+      setAscents((prev) => {
+        const withoutTarget = prev.filter((a) => !(a.summit_id === targetSummitId && a.is_wishlist));
+        return prevWishlistItem ? [prevWishlistItem, ...withoutTarget] : withoutTarget;
+      });
       setNotice(formatOfflineAwareError(error, error.message));
     }
   }
@@ -166,9 +176,10 @@ export function useRecordMutations({
   async function saveWishlistNote() {
     if (!supabase || !session || !selected || !wishlistEntry) return;
     const trimmed = wishlistNoteText.trim() || null;
-    const prevSnapshot = ascents;
+    const targetSummitId = selected.id;
+    const prevNote = wishlistEntry.notes ?? null;
     setAscents((prev) =>
-      prev.map((a) => (a.summit_id === selected.id && a.is_wishlist ? { ...a, notes: trimmed } : a))
+      prev.map((a) => (a.summit_id === targetSummitId && a.is_wishlist ? { ...a, notes: trimmed } : a))
     );
     setShowWishlistNoteEditor(false);
     setNotice(trimmed ? "Nota guardada." : "Nota eliminada.");
@@ -176,9 +187,11 @@ export function useRecordMutations({
     const { error } = await supabase
       .from("ascents")
       .update({ notes: trimmed })
-      .match({ user_id: session.user.id, summit_id: selected.id, is_wishlist: true });
+      .match({ user_id: session.user.id, summit_id: targetSummitId, is_wishlist: true });
     if (error) {
-      setAscents(prevSnapshot);
+      setAscents((prev) =>
+        prev.map((a) => (a.summit_id === targetSummitId && a.is_wishlist ? { ...a, notes: prevNote } : a))
+      );
       setShowWishlistNoteEditor(true);
       setNotice(formatOfflineAwareError(error, error.message));
     }
@@ -370,6 +383,7 @@ export function useRecordMutations({
 
     let dbError: any = null;
     let insertedExpRecordId: string | null = null;
+    let savedAscentId: string | null = null;
     if (isExperience) {
       if (payload.editingExpRecordId) {
         const { error } = await supabase
@@ -412,22 +426,41 @@ export function useRecordMutations({
         dbError = error;
       }
     } else {
-      const { error } = await supabase.from("ascents").upsert(
-        {
-          user_id: session.user.id,
-          summit_id: selected.id,
-          achieved_on: finalDate,
-          end_date: finalEndDate,
-          notes: payload.notes || null,
-          link: payload.link || null,
-          link_name: payload.linkName || null,
-          link_2: payload.link2 || null,
-          link_name_2: payload.linkName2 || null,
-          trip_group_id: tripGroupIdToSave,
-          is_wishlist: false,
-        },
-        { onConflict: "user_id,summit_id,achieved_on" }
-      );
+      if (
+        originalAchievedOn &&
+        originalAchievedOn !== finalDate &&
+        ascents.some(
+          (a) => a.summit_id === selected.id && !a.is_wishlist && a.achieved_on === finalDate
+        )
+      ) {
+        setNotice(
+          "Ya existe un registro en esa fecha para este lugar. Edítalo o elige otra fecha."
+        );
+        setSaving(false);
+        return { saved: false };
+      }
+
+      const { data: savedAscent, error } = await supabase
+        .from("ascents")
+        .upsert(
+          {
+            user_id: session.user.id,
+            summit_id: selected.id,
+            achieved_on: finalDate,
+            end_date: finalEndDate,
+            notes: payload.notes || null,
+            link: payload.link || null,
+            link_name: payload.linkName || null,
+            link_2: payload.link2 || null,
+            link_name_2: payload.linkName2 || null,
+            trip_group_id: tripGroupIdToSave,
+            is_wishlist: false,
+          },
+          { onConflict: "user_id,summit_id,achieved_on" }
+        )
+        .select("id")
+        .maybeSingle();
+      savedAscentId = savedAscent?.id || null;
       dbError = error;
 
       if (!dbError && hasWishlist) {
@@ -529,7 +562,11 @@ export function useRecordMutations({
         }
       }
 
-      const rowsToUpsert = payload.selectedCompanions.map((comp) => {
+      const newRows: any[] = [];
+      const existingUpdates: Array<{ companionId: string; payload: Record<string, any> }> = [];
+      const sameTripGroup = Boolean(previousTripGroupId && tripGroupIdToSave === previousTripGroupId);
+
+      for (const comp of payload.selectedCompanions) {
         const isMutual = batchSync.mutualCompanionIds.has(comp.id);
         const prevCompStatus = payload.companionStatuses[comp.id];
         const effectiveStatus = isMutual ? "accepted" : prevCompStatus || "pending";
@@ -542,28 +579,70 @@ export function useRecordMutations({
           pendingNotifiedCompanionIds.push(comp.id);
         }
 
-        return {
-          trip_group_id: tripGroupIdToSave,
-          inviter_id: session.user.id,
-          companion_id: comp.id,
-          record_type: isExperience ? "experience" : "ascent",
-          item_type: isPeaks ? "peaks" : isExperience ? "experience" : "countries",
-          item_id: selected.id,
-          sub_item_id: selected.sub_item_id || null,
-          location_name: payload.locationName || selected.title || null,
-          start_date: finalDate,
-          end_date: finalEndDate,
-          original_start_date: finalDate,
-          original_end_date: finalEndDate,
-          lat: payload.selectedLatLng?.lat || null,
-          lng: payload.selectedLatLng?.lng || null,
-          status: effectiveStatus,
-        };
-      });
+        if (
+          sameTripGroup &&
+          !isMutual &&
+          (prevCompStatus === "accepted" || prevCompStatus === "pending")
+        ) {
+          existingUpdates.push({
+            companionId: comp.id,
+            payload: {
+              location_name: payload.locationName || selected.title || null,
+              start_date: finalDate,
+              end_date: finalEndDate,
+              original_start_date: finalDate,
+              original_end_date: finalEndDate,
+              lat: payload.selectedLatLng?.lat || null,
+              lng: payload.selectedLatLng?.lng || null,
+              updated_at: new Date().toISOString(),
+            },
+          });
+        } else {
+          newRows.push({
+            trip_group_id: tripGroupIdToSave,
+            inviter_id: session.user.id,
+            companion_id: comp.id,
+            record_type: isExperience ? "experience" : "ascent",
+            item_type: isPeaks ? "peaks" : isExperience ? "experience" : "countries",
+            item_id: selected.id,
+            sub_item_id: selected.sub_item_id || null,
+            location_name: payload.locationName || selected.title || null,
+            start_date: finalDate,
+            end_date: finalEndDate,
+            original_start_date: finalDate,
+            original_end_date: finalEndDate,
+            lat: payload.selectedLatLng?.lat || null,
+            lng: payload.selectedLatLng?.lng || null,
+            status: effectiveStatus,
+          });
+        }
+      }
 
-      await supabase
-        .from("record_companions")
-        .upsert(rowsToUpsert, { onConflict: "trip_group_id,companion_id" });
+      if (existingUpdates.length > 0) {
+        const updateResults = await Promise.all(
+          existingUpdates.map((upd) =>
+            supabase!
+              .from("record_companions")
+              .update(upd.payload)
+              .eq("trip_group_id", tripGroupIdToSave)
+              .eq("inviter_id", session.user.id)
+              .eq("companion_id", upd.companionId)
+          )
+        );
+        const firstUpdErr = updateResults.find((r) => r.error)?.error;
+        if (firstUpdErr) {
+          console.warn("Failed updating existing trip companions:", firstUpdErr.message);
+        }
+      }
+
+      if (newRows.length > 0) {
+        const { error: compUpsertErr } = await supabase
+          .from("record_companions")
+          .upsert(newRows, { onConflict: "trip_group_id,companion_id" });
+        if (compUpsertErr) {
+          console.warn("Failed upserting trip companions:", compUpsertErr.message);
+        }
+      }
 
       if (selectedCompIds.length > 0) {
         await supabase
@@ -644,6 +723,7 @@ export function useRecordMutations({
         );
         return [
           {
+            ...(savedAscentId ? { id: savedAscentId } : {}),
             summit_id: selected.id,
             achieved_on: finalDate,
             end_date: finalEndDate,
@@ -890,7 +970,8 @@ export function useRecordMutations({
 
         const storagePathsToDelete: string[] = [];
         if (!hasRemainingRecords) {
-          if (isExperience) {
+          let savedAscentId: string | null = null;
+    if (isExperience) {
             const matchingPhotos = photos.filter(
               (p) => p.summit_id === selected.id || p.summit_id.startsWith(`${selected.id}::`)
             );
@@ -953,7 +1034,8 @@ export function useRecordMutations({
           }).catch(() => {});
         }
 
-        if (isExperience) {
+        let savedAscentId: string | null = null;
+    if (isExperience) {
           const { data } = await supabase
             .from("experience_records")
             .select("*")
@@ -1136,23 +1218,29 @@ export function useRecordMutations({
 
   function handleBatchDeletePhotos() {
     if (!supabase || !session || selectedPhotosForEdit.length === 0) return;
+    if (selectedPhotosForEdit.some((id) => id.startsWith("uploading-"))) {
+      setNotice("Espera a que terminen de subirse las fotos antes de eliminarlas.");
+      return;
+    }
+    const persistedIds = selectedPhotosForEdit.filter((id) => !id.startsWith("uploading-"));
+    if (persistedIds.length === 0) return;
     setConfirmConfig({
       isOpen: true,
       message: `¿Seguro que quieres eliminar ${
-        selectedPhotosForEdit.length === 1 ? "1 foto" : `${selectedPhotosForEdit.length} fotos`
+        persistedIds.length === 1 ? "1 foto" : `${persistedIds.length} fotos`
       }?`,
       onConfirm: async () => {
         if (!supabase || !session) return;
         setSaving(true);
         setNotice("Eliminando fotos...");
         const storagePaths = photos
-          .filter((p) => selectedPhotosForEdit.includes(p.id))
+          .filter((p) => persistedIds.includes(p.id))
           .map((p) => p.storage_path)
           .filter(Boolean);
         const { error: dbError } = await supabase
           .from("summit_photos")
           .delete()
-          .in("id", selectedPhotosForEdit);
+          .in("id", persistedIds);
         if (dbError) {
           setNotice(formatOfflineAwareError(dbError, dbError.message));
           setSaving(false);
@@ -1161,7 +1249,7 @@ export function useRecordMutations({
         if (storagePaths.length > 0) {
           await deleteStoragePhotos({ paths: storagePaths, session, supabase });
         }
-        setPhotos((prev) => prev.filter((p) => !selectedPhotosForEdit.includes(p.id)));
+        setPhotos((prev) => prev.filter((p) => !persistedIds.includes(p.id)));
         setSelectedPhotosForEdit([]);
         setSaving(false);
         setNotice("Fotos eliminadas correctamente.");

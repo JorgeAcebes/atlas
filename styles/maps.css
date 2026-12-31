@@ -1580,3 +1580,99 @@ body.world-map-fullscreen .bottom-nav {
 .leaflet-zoom-anim .leaflet-zoom-animated {
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Co-located experience cluster picker popup (BUG-09 Option B) */
+.cluster-picker-popup .leaflet-popup-content {
+  margin: 10px 12px;
+  min-width: 190px;
+  max-width: 260px;
+}
+
+.cluster-picker-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cluster-picker-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #5c6670);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.cluster-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cluster-picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: #f8f9fb;
+  color: #1f2937;
+  text-align: left;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.cluster-picker-item:hover,
+.cluster-picker-item:focus-visible {
+  background: #efe8f5;
+  border-color: #7b52ab;
+  outline: none;
+}
+
+.cluster-picker-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.cluster-picker-item-sub {
+  font-size: 11px;
+  color: #5c6670;
+  line-height: 1.2;
+}
+
+.mode-experiences .cluster-picker-popup .leaflet-popup-content-wrapper,
+.mode-experiences .cluster-picker-popup .leaflet-popup-tip {
+  background: #1e1e2e;
+  color: #cdd6f4;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mode-experiences .cluster-picker-title {
+  color: #a6adc8;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+.mode-experiences .cluster-picker-item {
+  background: #27273a;
+  color: #cdd6f4;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.mode-experiences .cluster-picker-item:hover,
+.mode-experiences .cluster-picker-item:focus-visible {
+  background: #363650;
+  border-color: #cba6f7;
+}
+
+.mode-experiences .cluster-picker-item-sub {
+  color: #a6adc8;
+}

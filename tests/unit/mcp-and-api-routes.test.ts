@@ -289,11 +289,16 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
   });
 
   describe("MCP Streamable HTTP JSON-RPC 2.0", () => {
-    it("handles initialize, notifications/initialized (202), ping, tools/list, resources, prompts, and errors", async () => {
+    it("handles initialize, notifications/initialized (202), ping, tools/list, resources, prompts, and errors when authenticated", async () => {
+      const authHeaders = {
+        Authorization: "Bearer atlas_live_mock",
+        "Content-Type": "application/json",
+      };
+
       const initRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             jsonrpc: "2.0",
             id: 1,
@@ -310,7 +315,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const notifRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             jsonrpc: "2.0",
             method: "notifications/initialized",
@@ -322,7 +327,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const toolsRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
         })
       );
@@ -333,7 +338,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const batchRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify([
             { jsonrpc: "2.0", id: "p", method: "ping" },
             { jsonrpc: "2.0", id: "r", method: "resources/list" },
@@ -349,7 +354,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const readRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             jsonrpc: "2.0",
             id: 3,
@@ -364,7 +369,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const promptRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             jsonrpc: "2.0",
             id: 4,
@@ -379,7 +384,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const badJsonRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: "{not-json",
         })
       );
@@ -388,15 +393,33 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const unknownMethodRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "nope/method" }),
         })
       );
       expect((await unknownMethodRes.json()).error.code).toBe(-32601);
     });
 
-    it("executes public search_catalog and returns isError: true on unauthenticated upload_photo", async () => {
-      const searchRes = await handleMcpPost(
+    it("rejects unauthenticated POST /mcp immediately with HTTP 401 and executes search_catalog when authenticated", async () => {
+      const unauthInitRes = await handleMcpPost(
+        new Request("https://atlas-log.vercel.app/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2025-06-18" },
+          }),
+        })
+      );
+      expect(unauthInitRes.status).toBe(401);
+      expect(unauthInitRes.headers.get("WWW-Authenticate")).toContain("Bearer");
+      const unauthInitJson = await unauthInitRes.json();
+      expect(unauthInitJson.error.code).toBe(-32001);
+      expect(unauthInitJson.error.data.code).toBe("unauthorized");
+
+      const unauthSearchRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -408,9 +431,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
           }),
         })
       );
-      const searchJson = await searchRes.json();
-      expect(searchJson.result.isError).toBeUndefined();
-      expect(searchJson.result.structuredContent.countries.items[0].id).toBe("country-jp");
+      expect(unauthSearchRes.status).toBe(401);
 
       const unauthUploadRes = await handleMcpPost(
         new Request("https://atlas-log.vercel.app/mcp", {
@@ -427,9 +448,50 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
           }),
         })
       );
-      const unauthJson = await unauthUploadRes.json();
-      expect(unauthJson.result.isError).toBe(true);
-      expect(unauthJson.result.content[0].text).toContain("unauthorized");
+      expect(unauthUploadRes.status).toBe(401);
+
+      const searchRes = await handleMcpPost(
+        new Request("https://atlas-log.vercel.app/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer atlas_live_mock",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 12,
+            method: "tools/call",
+            params: { name: "search_catalog", arguments: { type: "countries", q: "japon" } },
+          }),
+        })
+      );
+      expect(searchRes.status).toBe(200);
+      const searchJson = await searchRes.json();
+      expect(searchJson.result.isError).toBeUndefined();
+      expect(searchJson.result.structuredContent.countries.items[0].id).toBe("country-jp");
+
+      authMocks.mockAuthContext.scopes = ["read"];
+      const forbiddenUploadRes = await handleMcpPost(
+        new Request("https://atlas-log.vercel.app/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer atlas_live_mock",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 13,
+            method: "tools/call",
+            params: {
+              name: "upload_photo",
+              arguments: { summit_id: "country-jp", image_base64: "abc" },
+            },
+          }),
+        })
+      );
+      const forbiddenJson = await forbiddenUploadRes.json();
+      expect(forbiddenJson.result.isError).toBe(true);
+      expect(forbiddenJson.result.content[0].text).toContain("insufficient_scope");
     });
 
     it("handles GET /mcp discovery JSON vs 405 for SSE streams", async () => {
@@ -437,6 +499,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       expect(jsonGet.status).toBe(200);
       const info = await jsonGet.json();
       expect(info.transport).toBe("streamable-http");
+      expect(info.authentication.required).toBe(true);
 
       const sseGet = await handleMcpGet(
         new Request("https://atlas-log.vercel.app/mcp", {
@@ -470,6 +533,7 @@ describe("MCP Server, Discovery Endpoints & REST Photo Upload Flows", () => {
       const card = await cardRes.json();
       expect(card.remotes[0].type).toBe("streamable-http");
       expect(card.remotes[0].url).toBe("https://atlas-log.vercel.app/mcp");
+      expect(card.remotes[0].headers[0].isRequired).toBe(true);
 
       const aiCatalogRes = await getAiCatalog(
         new Request("https://atlas-log.vercel.app/.well-known/ai-catalog.json")

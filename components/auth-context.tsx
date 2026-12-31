@@ -292,30 +292,39 @@ export function AuthProvider({
     let isMounted = true;
 
     // Initial session load
-    supabase.auth.getSession().then(({ data: { session: initSession } }) => {
-      if (!isMounted) return;
-      if (initSession) {
-        globalSession = initSession;
-        setSession(initSession);
-        persistSessionSnapshot(initSession);
-        syncMediaSessionCookie(initSession.access_token);
-        preloadSocialConnections(initSession.user.id);
-        if (!globalProfile || globalProfile.id !== initSession.user.id) {
-          refreshProfile(initSession);
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: initSession } }) => {
+        if (!isMounted) return;
+        if (initSession) {
+          globalSession = initSession;
+          setSession(initSession);
+          persistSessionSnapshot(initSession);
+          syncMediaSessionCookie(initSession.access_token);
+          preloadSocialConnections(initSession.user.id);
+          if (!globalProfile || globalProfile.id !== initSession.user.id) {
+            refreshProfile(initSession);
+          } else {
+            persistProfileCookie(globalProfile);
+            refreshProfile(initSession);
+          }
         } else {
-          persistProfileCookie(globalProfile);
-          refreshProfile(initSession);
+          // If Supabase confirms there is no session, clean up
+          globalSession = null;
+          setSession(null);
+          persistSessionSnapshot(null);
+          persistProfileCookie(null);
         }
-      } else {
-        // If Supabase confirms there is no session, clean up
-        globalSession = null;
-        setSession(null);
-        persistSessionSnapshot(null);
-        persistProfileCookie(null);
-      }
-      setLoading(false);
-      isAuthInitialized = true;
-    });
+        setLoading(false);
+        isAuthInitialized = true;
+      })
+      .catch((err) => {
+        console.warn("getSession failed:", err);
+        if (!isMounted) return;
+        // Preserve cached profile on transient error (Invariant 3.1)
+        setLoading(false);
+        isAuthInitialized = true;
+      });
 
     // Listen for auth changes (sign in, sign out, token refresh)
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {

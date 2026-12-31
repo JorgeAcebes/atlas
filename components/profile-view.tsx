@@ -22,6 +22,7 @@ type Profile = {
   enable_peaks?: boolean;
   enable_countries?: boolean;
   enable_experiences?: boolean;
+  share_notes?: boolean | null;
   is_test?: boolean | null;
 };
 
@@ -142,7 +143,7 @@ export function ProfileView({
       try {
         const { data: profileData, error: profileError } = await supabase!
           .from("profiles")
-          .select("*")
+          .select("id, username, avatar_url, is_public, share_photos, share_notes, enable_peaks, enable_countries, enable_experiences, is_test")
           .eq("username", username)
           .single();
 

@@ -65,8 +65,15 @@ export async function POST(request: Request) {
     }
     const { paths } = body || {};
 
+    const MAX_DELETE_PATHS = 100;
     if (!Array.isArray(paths) || paths.length === 0) {
       return NextResponse.json({ error: "Lista de rutas requerida" }, { status: 400 });
+    }
+    if (paths.length > MAX_DELETE_PATHS) {
+      return NextResponse.json(
+        { error: `Máximo ${MAX_DELETE_PATHS} rutas por petición.` },
+        { status: 400 }
+      );
     }
 
     // Security: strictly verify user ownership and reject path traversal
@@ -76,7 +83,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, count: 0 });
     }
 
-    await deleteR2Objects(safePaths);
+    const r2Ok = await deleteR2Objects(safePaths);
+    if (!r2Ok) {
+      return NextResponse.json(
+        { success: false, error: "No se pudieron eliminar los archivos en almacenamiento." },
+        { status: 502 }
+      );
+    }
 
     try {
       await supabaseAdmin.storage.from("summit-photos").remove(safePaths);

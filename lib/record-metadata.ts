@@ -236,16 +236,23 @@ export async function resolveRecordMetadata(
     }
 
     if (isExperience && !matchedPeak && !matchedCountry) {
-      const [baseExpId] = cleanId.split("::");
+      const [baseExpId, subId] = cleanId.split("::");
       const { data: customExp } = await supabase
         .from("custom_experiences")
-        .select("name")
+        .select("name, sub_items")
         .eq("id", baseExpId)
         .eq("user_id", profile.id)
         .maybeSingle();
 
       if (customExp?.name) {
-        displayTitle = customExp.name;
+        let customSubTitle = "";
+        if (subId && Array.isArray((customExp as any).sub_items)) {
+          const matchedSub = (customExp as any).sub_items.find(
+            (s: any) => String(s?.id) === subId
+          );
+          if (matchedSub?.name) customSubTitle = String(matchedSub.name);
+        }
+        displayTitle = customSubTitle ? `${customExp.name} — ${customSubTitle}` : customExp.name;
       }
     }
 
@@ -264,6 +271,8 @@ export async function resolveRecordMetadata(
 
       if (subId) {
         query = query.eq("sub_item_id", subId);
+      } else {
+        query = query.is("sub_item_id", null);
       }
 
       const { data: expRows } = await query

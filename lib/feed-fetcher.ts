@@ -41,7 +41,7 @@ export async function fetchCombinedFeed(
   let ascQuery = supabase
     .from("ascents")
     .select(
-      "id, user_id, summit_id, trip_group_id, created_at, achieved_on, end_date, notes, link, link_name, link_2, link_name_2, profiles!ascents_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
+      "id, user_id, summit_id, trip_group_id, created_at, achieved_on, end_date, notes, link, link_name, link_2, link_name_2, profiles!ascents_user_id_profiles_fkey(username, avatar_url, is_public, is_test, share_notes)"
     )
     .eq("is_wishlist", false)
     .or("summit_id.not.ilike.country-%,achieved_on.gt.1900-01-01");
@@ -49,7 +49,7 @@ export async function fetchCombinedFeed(
   let expQuery = supabase
     .from("experience_records")
     .select(
-      "id, user_id, experience_id, sub_item_id, trip_group_id, created_at, achieved_on, notes, link, link_name, link_2, link_name_2, location_name, profiles!experience_records_user_id_profiles_fkey(username, avatar_url, is_public, is_test)"
+      "id, user_id, experience_id, sub_item_id, trip_group_id, created_at, achieved_on, notes, link, link_name, link_2, link_name_2, location_name, profiles!experience_records_user_id_profiles_fkey(username, avatar_url, is_public, is_test, share_notes)"
     )
     .eq("is_wishlist", false);
 
@@ -59,10 +59,14 @@ export async function fetchCombinedFeed(
   }
 
   // Parallel base queries (eliminates sequential waterfall)
-  const [ascRes, expRes] = await Promise.all([
+  const [ascRes, expRes, sessionRes] = await Promise.all([
     ascQuery.order("created_at", { ascending: false }).limit(limit),
     expQuery.order("created_at", { ascending: false }).limit(limit),
+    typeof supabase.auth?.getSession === "function"
+      ? supabase.auth.getSession().catch(() => ({ data: { session: null } }))
+      : Promise.resolve({ data: { session: null } }),
   ]);
+  const viewerId = sessionRes?.data?.session?.user?.id || null;
 
   const fetchError = ascRes.error?.message || expRes.error?.message || null;
   if (fetchError) {
@@ -86,8 +90,18 @@ export async function fetchCombinedFeed(
   });
 
   const combinedBase = [
-    ...ascents.map((a: any) => ({ ...a, type: "ascent", record_date: a.achieved_on })),
-    ...expRecords.map((e: any) => ({ ...e, type: "experience", record_date: e.achieved_on })),
+    ...ascents.map((a: any) => ({
+      ...a,
+      notes: a.profiles?.share_notes === false && a.user_id !== viewerId ? null : a.notes,
+      type: "ascent",
+      record_date: a.achieved_on,
+    })),
+    ...expRecords.map((e: any) => ({
+      ...e,
+      notes: e.profiles?.share_notes === false && e.user_id !== viewerId ? null : e.notes,
+      type: "experience",
+      record_date: e.achieved_on,
+    })),
   ]
     .filter((item) => item.record_date && !isNaN(new Date(item.record_date).getTime()))
     .sort(compareFeedRecords)
@@ -137,6 +151,7 @@ export async function fetchCombinedFeed(
             inviter_id,
             companion_id,
             item_id,
+            sub_item_id,
             start_date,
             end_date,
             created_at,
@@ -185,7 +200,7 @@ export async function fetchCombinedFeed(
 
     for (const row of companionsRes.data as any[]) {
       const participants = [row.inviter_id, row.companion_id].sort().join(":");
-      const tripKey = `${row.item_id || ""}:${row.start_date || ""}:${participants}`;
+      const tripKey = `${row.item_id || ""}:${row.sub_item_id || ""}:${row.start_date || ""}:${participants}`;
       if (!tripKeyToCanonicalGid.has(tripKey)) {
         tripKeyToCanonicalGid.set(tripKey, row.trip_group_id);
       }
@@ -321,13 +336,21 @@ export async function fetchCombinedFeed(
         matched = photosMap.get(`${enriched.user_id}_${baseId}_${recordDate}`);
       }
 
-      // 2. Date-range match for multi-day trips when record has end_date >= achieved_on
-      if ((!matched || matched.length === 0) && recordDate && recordEndDate && targetId) {
+      // 2. Date-range match for multi-day trips when record has end_date > achieved_on
+      //    (always merge with day-1 exact matches so later days' photos are never dropped)
+      if (recordDate && recordEndDate && recordEndDate > recordDate && targetId) {
         const candidates = photosMapBySummit.get(`${enriched.user_id}_${targetId}`) || [];
         const inRange = candidates.filter(
           (p: any) => p.taken_on && p.taken_on >= recordDate && p.taken_on <= recordEndDate
         );
-        if (inRange.length > 0) matched = inRange;
+        if (inRange.length > 0) {
+          const mergedById = new Map<string, any>();
+          for (const p of [...(matched || []), ...inRange]) {
+            const key = p.id || p.storage_path || `${p.taken_on}_${p.shot_at || ""}`;
+            if (!mergedById.has(key)) mergedById.set(key, p);
+          }
+          matched = Array.from(mergedById.values());
+        }
       }
 
       // 3. Unscoped fallback ONLY when there is at most one visit/record on this item (prevents cross-visit photo leakage)

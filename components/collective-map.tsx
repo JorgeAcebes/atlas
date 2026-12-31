@@ -2,7 +2,7 @@
 
 import "./maps/collective-map.css";
 import L, { Path } from "leaflet";
-import { MapContainer, TileLayer, GeoJSON, Marker, CircleMarker, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, GeoJSON, Marker, CircleMarker, Popup, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { countries, resolveCountryFromFeature } from "@/data/countries";
@@ -378,6 +378,22 @@ function CollectiveMarkers({
     return uniquePeaks.filter((p) => padded.contains(p.coordinates));
   }, [isPeaks, uniquePeaks, viewport.bounds]);
 
+  const [activeClusterPicker, setActiveClusterPicker] = useState<{
+    lat: number;
+    lng: number;
+    records: ResolvedCollectiveExperienceMarker[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (isPeaks || !showExperiences) {
+      setActiveClusterPicker(null);
+    }
+  }, [isPeaks, showExperiences]);
+
+  useMapEvents({
+    zoomstart: () => setActiveClusterPicker(null),
+  });
+
   const visibleExperiences = useMemo(() => {
     if (isPeaks || !showExperiences) return [];
     const finite = experienceMarkers.filter(
@@ -395,7 +411,7 @@ function CollectiveMarkers({
       return clusterExperienceRecords(
         inBounds,
         (lat, lng) => map.project([lat, lng], viewport.zoom),
-        { zoom: viewport.zoom, maxClusterZoom: 13 }
+        { zoom: viewport.zoom, maxClusterZoom: 11, keepCoLocatedAtMaxZoom: true }
       );
     } catch {
       return inBounds.map((m, idx) => ({
@@ -533,41 +549,22 @@ function CollectiveMarkers({
               click: () => {
                 const latSpan = Math.abs(cluster.bounds[1][0] - cluster.bounds[0][0]);
                 const lngSpan = Math.abs(cluster.bounds[1][1] - cluster.bounds[0][1]);
-                if (latSpan < 0.002 && lngSpan < 0.002) {
-                  if (map.getZoom() >= 13) {
-                    const first = cluster.records[0];
-                    const expName = first.resolvedName || first.location_name || "Experiencia";
-                    const expRecordId = first.experience_id
-                      ? first.sub_item_id
-                        ? `${first.experience_id}::${first.sub_item_id}`
-                        : first.experience_id
-                      : first.id;
-                    const seenVisitors = new Set<string>();
-                    const visitors: { id: string; username: string; avatar: string }[] = [];
-                    for (const rec of cluster.records) {
-                      if (!seenVisitors.has(rec.user_id)) {
-                        seenVisitors.add(rec.user_id);
-                        visitors.push({
-                          id: rec.user_id,
-                          username: rec.profiles?.username || "",
-                          avatar: rec.profiles?.avatar_url || "",
-                        });
-                      }
-                    }
-                    onSelectSummit({
-                      id: expRecordId,
-                      name: expName,
-                      visitors,
-                      isExperience: true,
-                    });
-                  } else {
-                    map.setView([cluster.lat, cluster.lng], 14, { animate: true });
-                  }
+                const isCoLocated = latSpan < 0.002 && lngSpan < 0.002;
+                if (map.getZoom() >= 11.5 || (isCoLocated && map.getZoom() >= 11)) {
+                  setActiveClusterPicker({
+                    lat: cluster.lat,
+                    lng: cluster.lng,
+                    records: cluster.records,
+                  });
+                  return;
+                }
+                if (isCoLocated) {
+                  map.setView([cluster.lat, cluster.lng], 12, { animate: true });
                   return;
                 }
                 map.fitBounds(cluster.bounds, {
                   padding: [64, 64],
-                  maxZoom: Math.min(15, Math.max(Math.round(map.getZoom()) + 3, 7)),
+                  maxZoom: Math.min(12, Math.max(Math.round(map.getZoom()) + 3, 7)),
                   animate: true,
                 });
               },
@@ -579,6 +576,60 @@ function CollectiveMarkers({
           </Marker>
         );
       })}
+      {activeClusterPicker && !isPeaks && showExperiences && (
+        <Popup
+          position={[activeClusterPicker.lat, activeClusterPicker.lng]}
+          className="cluster-picker-popup"
+          eventHandlers={{
+            remove: () => setActiveClusterPicker(null),
+          }}
+        >
+          <div className="cluster-picker-content">
+            <div className="cluster-picker-title">
+              {activeClusterPicker.records.length} experiencias en esta zona
+            </div>
+            <div className="cluster-picker-list">
+              {activeClusterPicker.records.map((marker, idx) => {
+                const expName = marker.resolvedName || marker.location_name || "Experiencia";
+                const expRecordId = marker.experience_id
+                  ? marker.sub_item_id
+                    ? `${marker.experience_id}::${marker.sub_item_id}`
+                    : marker.experience_id
+                  : marker.id;
+                const username = marker.profiles?.username || "";
+                return (
+                  <button
+                    key={marker.id || `${expRecordId}-${idx}`}
+                    type="button"
+                    className="cluster-picker-item"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveClusterPicker(null);
+                      onSelectSummit({
+                        id: expRecordId,
+                        name: expName,
+                        visitors: [
+                          {
+                            id: marker.user_id,
+                            username,
+                            avatar: marker.profiles?.avatar_url || "",
+                          },
+                        ],
+                        isExperience: true,
+                      });
+                    }}
+                  >
+                    <span className="cluster-picker-item-title">{expName}</span>
+                    {username && (
+                      <span className="cluster-picker-item-sub">@{username}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Popup>
+      )}
     </>
   );
 }
@@ -1205,6 +1256,9 @@ export function CollectiveMap({ onClose, scope: propScope, onScopeChange, mode =
   return (
     <div
       ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isPeaks ? "Mapa colectivo de picos" : "Mapa colectivo de países"}
       className={`collective-map-overlay ${isPeaks ? "mode-peaks" : "mode-countries"}${
         isFullscreen ? " collective-map-overlay--fullscreen" : ""
       }`}

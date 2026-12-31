@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     }
   }
 
-  if (!existingSub) {
+  if (!existingSub || existingSub.user_id !== guard.auth.userId) {
     const { count } = await adminClient
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })

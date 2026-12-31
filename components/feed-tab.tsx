@@ -26,7 +26,7 @@ const FEED_PREFETCH_DONE_EVENT = "atlas:feed-prefetch-done";
 
 let globalCachedFeedItems: any[] | null = null;
 let globalFeedLastFetched = 0;
-let isFetchingFeed = false;
+let inFlightFeedPromise: Promise<{ items: any[]; error: string | null; preloadUrls: string[] }> | null = null;
 let globalCachedFollowingFeedItems: any[] | null = null;
 let globalCachedFollowingKey = "";
 let globalFollowingFeedLastFetched = 0;
@@ -34,7 +34,7 @@ let globalFollowingFeedLastFetched = 0;
 export function clearFeedMemoryCache(): void {
   globalCachedFeedItems = null;
   globalFeedLastFetched = 0;
-  isFetchingFeed = false;
+  inFlightFeedPromise = null;
   globalCachedFollowingFeedItems = null;
   globalCachedFollowingKey = "";
   globalFollowingFeedLastFetched = 0;
@@ -111,7 +111,7 @@ export async function prefetchFeedInBackground(opts?: {
   mode?: "countries" | "peaks";
   experiencesMode?: boolean;
 }): Promise<void> {
-  if (typeof window === "undefined" || !supabase || isFetchingFeed) return;
+  if (typeof window === "undefined" || !supabase || inFlightFeedPromise) return;
   const targetMode = opts?.mode ?? "countries";
   const targetExp = Boolean(opts?.experiencesMode);
   const now = Date.now();
@@ -127,9 +127,10 @@ export async function prefetchFeedInBackground(opts?: {
     return;
   }
 
-  isFetchingFeed = true;
+  const reqPromise = fetchCombinedFeed(200);
+  inFlightFeedPromise = reqPromise;
   try {
-    const result = await fetchCombinedFeed(200);
+    const result = await reqPromise;
     if (result.error) return;
     globalCachedFeedItems = result.items;
     globalFeedLastFetched = Date.now();
@@ -148,7 +149,9 @@ export async function prefetchFeedInBackground(opts?: {
   } catch {
     /* ignore background prefetch errors */
   } finally {
-    isFetchingFeed = false;
+    if (inFlightFeedPromise === reqPromise) {
+      inFlightFeedPromise = null;
+    }
     window.dispatchEvent(new CustomEvent(FEED_PREFETCH_DONE_EVENT));
   }
 }
@@ -198,6 +201,8 @@ export function FeedTab({
   const [feedError, setFeedError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
@@ -219,7 +224,7 @@ export function FeedTab({
     const handleSignedOut = () => {
       globalCachedFeedItems = null;
       globalFeedLastFetched = 0;
-      isFetchingFeed = false;
+      inFlightFeedPromise = null;
       globalCachedFollowingFeedItems = null;
       globalCachedFollowingKey = "";
       globalFollowingFeedLastFetched = 0;
@@ -233,6 +238,9 @@ export function FeedTab({
         sessionStorage.removeItem("app_cached_feed_items");
       } catch {
         /* ignore */
+      }
+      if (isActiveRef.current) {
+        setRetryNonce((n) => n + 1);
       }
     };
     window.addEventListener(FEED_PREFETCH_EVENT, handlePrefetched);
@@ -262,10 +270,24 @@ export function FeedTab({
         return;
       }
 
-      if (isFetchingFeed) {
+      if (inFlightFeedPromise) {
         if (globalCachedFeedItems && globalCachedFeedItems.length > 0) {
           setFeedItems(globalCachedFeedItems);
           setLoading(false);
+        }
+        try {
+          const result = await inFlightFeedPromise;
+          if (!ignore) {
+            if (result.error && (!globalCachedFeedItems || globalCachedFeedItems.length === 0)) {
+              setFeedError(result.error);
+            } else if (globalCachedFeedItems) {
+              setFeedError(null);
+              setFeedItems(globalCachedFeedItems);
+            }
+            setLoading(false);
+          }
+        } catch {
+          if (!ignore) setLoading(false);
         }
         return;
       }
@@ -277,9 +299,10 @@ export function FeedTab({
         }
       }
 
-      isFetchingFeed = true;
+      const reqPromise = fetchCombinedFeed(200);
+      inFlightFeedPromise = reqPromise;
       try {
-        const result = await fetchCombinedFeed(200);
+        const result = await reqPromise;
         if (result.error) {
           console.error("Error fetching feed:", result.error);
           if (!ignore && (!globalCachedFeedItems || globalCachedFeedItems.length === 0)) {
@@ -309,7 +332,12 @@ export function FeedTab({
           setLoading(false);
         }
       } finally {
-        isFetchingFeed = false;
+        if (inFlightFeedPromise === reqPromise) {
+          inFlightFeedPromise = null;
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent(FEED_PREFETCH_DONE_EVENT));
+        }
       }
     }
 

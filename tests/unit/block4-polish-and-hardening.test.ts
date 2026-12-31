@@ -155,7 +155,8 @@ describe("Bloque 4 — Ronda de remate: bugs reales, migración 038, foco, table
       "utf-8"
     );
     expect(lightbox).toContain('target.tagName === "TEXTAREA"');
-    expect(lightbox).toContain(`document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > 1`);
+    expect(lightbox).toContain("getTopmostActiveDialog(document)");
+    expect(lightbox).toContain("topmost !== lightboxContainerRef.current");
 
     const feedFetcher = fs.readFileSync(path.join(rootDir, "lib/feed-fetcher.ts"), "utf-8");
     expect(feedFetcher).toContain("options?: { userIds?: string[] }");

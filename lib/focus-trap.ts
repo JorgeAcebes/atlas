@@ -38,15 +38,24 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 /**
+ * Returns all visible modal dialogs (`role="dialog"][aria-modal="true"]`).
+ */
+export function getVisibleActiveDialogs(
+  root: ParentNode | undefined = typeof document !== "undefined" ? document : undefined
+): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(
+    root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
+  ).filter((el) => !isNodeHidden(el));
+}
+
+/**
  * Finds the topmost visible modal dialog (`role="dialog"][aria-modal="true"]`) by effective z-index.
  */
 export function getTopmostActiveDialog(
   root: ParentNode | undefined = typeof document !== "undefined" ? document : undefined
 ): HTMLElement | null {
-  if (!root) return null;
-  const dialogs = Array.from(
-    root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
-  ).filter((el) => !isNodeHidden(el));
+  const dialogs = getVisibleActiveDialogs(root);
 
   if (dialogs.length === 0) return null;
 

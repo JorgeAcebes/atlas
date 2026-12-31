@@ -169,9 +169,14 @@ export function TrackerInfoPanel({
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {selected.subItems.map((item: any) => {
                       const subItemKey = `${selected.id}::${item.id}`;
-                      const records = experienceRecords.filter(
-                        (r) => r.experience_id === selected.id && r.sub_item_id === item.id
-                      );
+                      const records = experienceRecords
+                        .filter(
+                          (r) => r.experience_id === selected.id && r.sub_item_id === item.id
+                        )
+                        .sort((a, b) => {
+                          const cmp = (a.achieved_on || "").localeCompare(b.achieved_on || "");
+                          return ascentsSortOrder === "asc" ? cmp : -cmp;
+                        });
                       const hasRecords = records.length > 0;
                       const subItemRegisteredDates = new Set(records.map((a) => a.achieved_on));
                       const subItemOtherPhotos = sortPhotosByTime(

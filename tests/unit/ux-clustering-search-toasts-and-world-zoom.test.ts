@@ -101,7 +101,7 @@ describe("UX Clustering, Search, Banners, Toasts, Photo Cap, @ Overlap, PWA & Wo
       expect(src).toContain('color: "#1f2937"');
       expect(src).toContain('enterKeyHint="search"');
       expect(src).toMatch(
-        /if\s*\(e\.key\s*===\s*"Enter"\)\s*\{\s*e\.preventDefault\(\);\s*if\s*\(results\.length\s*>\s*0\)\s*\{\s*selectItem\(results\[0\]\.item\);/
+        /if\s*\(e\.key\s*===\s*"Enter"\)\s*\{\s*e\.preventDefault\(\);\s*if\s*\(results\.length\s*>\s*0\)\s*\{\s*const\s+chosen\s*=\s*activeIndex\s*>=\s*0\s*\?\s*results\[activeIndex\]\s*:\s*results\[0\];\s*selectItem\(chosen\.item\);/
       );
       expect(src).toContain("e.stopPropagation();");
       expect(src).toContain("Capital: {item.keywords}");

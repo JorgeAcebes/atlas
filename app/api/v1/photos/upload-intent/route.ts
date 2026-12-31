@@ -49,14 +49,8 @@ export async function POST(request: Request) {
       link_name: typeof body?.link_name === "string" ? body.link_name : null,
       link_2: typeof body?.link_2 === "string" ? body.link_2 : null,
       link_name_2: typeof body?.link_name_2 === "string" ? body.link_name_2 : null,
-      lat:
-        body?.lat !== undefined && body?.lat !== null && body?.lat !== ""
-          ? Number(body.lat)
-          : null,
-      lng:
-        body?.lng !== undefined && body?.lng !== null && body?.lng !== ""
-          ? Number(body.lng)
-          : null,
+      lat: body?.lat,
+      lng: body?.lng,
       location_name:
         typeof body?.location_name === "string" ? body.location_name : null,
     });

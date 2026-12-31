@@ -160,9 +160,8 @@ describe("PhotoLightbox instant UX & gallery warmup contracts", () => {
     expect(lightbox).toContain('background: "#000000"');
     expect(lightbox).toContain("lightbox-caption user-written-text");
     expect(lightbox).toContain('target.tagName === "TEXTAREA"');
-    expect(lightbox).toContain(
-      `document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > 1`
-    );
+    expect(lightbox).toContain("getTopmostActiveDialog(document)");
+    expect(lightbox).toContain("topmost !== lightboxContainerRef.current");
   });
 
   it("media-viewer.css styles carousel track/slides/placeholder without fadePhoto flicker", () => {

@@ -204,6 +204,11 @@
   transform: translateX(100%);
 }
 
+.stats-header .app-mode-switch--single .app-mode-switch__indicator {
+  width: calc(100% - 6px);
+  transform: translateX(0);
+}
+
 .stats-overlay.mode-experiences .stats-header .app-mode-switch__indicator {
   background: rgba(255, 255, 255, 0.22);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important;

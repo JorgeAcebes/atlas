@@ -443,7 +443,7 @@ export function computeExperienceStats(
     }));
 
   const orphanCategories =
-    orphanedCustom.length > 0
+    orphanedCustom.length > 0 && !hiddenCategoryIds.has("cat-custom-other")
       ? [
           {
             id: "cat-custom-other",
@@ -596,6 +596,13 @@ export function buildAllTimelines(
       if (hiddenExperienceIds.has(ce.id)) continue;
       if (ce.static_category_id && hiddenCategoryIds.has(ce.static_category_id)) continue;
       if (ce.category_id && options.customCategories && !visibleCustomCatIds.has(ce.category_id)) {
+        continue;
+      }
+      if (
+        !ce.static_category_id &&
+        !ce.category_id &&
+        hiddenCategoryIds.has("cat-custom-other")
+      ) {
         continue;
       }
       visibleExperienceIds.add(ce.id);

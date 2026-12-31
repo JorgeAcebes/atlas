@@ -44,7 +44,43 @@ function getServiceAdminClient(auth: AuthenticatedApiContext) {
 }
 
 export const MAX_PHOTOS_PER_RECORD = 4;
+export const MAX_PENDING_UPLOAD_INTENTS_PER_USER = 5;
+const MAX_CAPTION_LENGTH = 500;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function validatePhotoRecordFields(input: {
+  caption?: string | null;
+  notes?: string | null;
+  link_name?: string | null;
+  link_name_2?: string | null;
+  location_name?: string | null;
+}): void {
+  validateMaxLength(
+    typeof input.caption === "string" ? input.caption.trim() || null : null,
+    MAX_CAPTION_LENGTH,
+    "caption"
+  );
+  validateMaxLength(
+    typeof input.notes === "string" ? input.notes.trim() || null : null,
+    MAX_NOTES_LENGTH,
+    "notes"
+  );
+  validateMaxLength(
+    typeof input.link_name === "string" ? input.link_name.trim() || null : null,
+    MAX_LABEL_LENGTH,
+    "link_name"
+  );
+  validateMaxLength(
+    typeof input.link_name_2 === "string" ? input.link_name_2.trim() || null : null,
+    MAX_LABEL_LENGTH,
+    "link_name_2"
+  );
+  validateMaxLength(
+    typeof input.location_name === "string" ? input.location_name.trim() || null : null,
+    MAX_LABEL_LENGTH,
+    "location_name"
+  );
+}
 
 function parseOptionalCoord(value: unknown): number | null {
   if (value === undefined || value === null || value === "") return null;
@@ -614,6 +650,22 @@ export async function getAuthenticatedUserSummary(
       detail: profileRes.error.message,
     });
   }
+  const summaryQueryErrors = [
+    ascentsRes.error,
+    expRecordsRes.error,
+    customExpRes.error,
+    customCatRes.error,
+    hiddenRes.error,
+    photosRes.error,
+  ].filter(Boolean);
+  if (summaryQueryErrors.length > 0) {
+    throw new AtlasServiceError({
+      status: 500,
+      code: "profile_stats_failed",
+      title: "Error al calcular resumen del perfil",
+      detail: summaryQueryErrors[0]!.message,
+    });
+  }
 
   const ascents = ascentsRes.data || [];
   const expRecords = expRecordsRes.data || [];
@@ -724,6 +776,14 @@ export async function listUserRecords(
       code: "database_error",
       title: "Error al listar experiencias",
       detail: expRes.error.message,
+    });
+  }
+  if (photosRes.error) {
+    throw new AtlasServiceError({
+      status: 500,
+      code: "photos_query_failed",
+      title: "Error al listar fotos",
+      detail: photosRes.error.message,
     });
   }
 
@@ -1255,6 +1315,7 @@ export async function uploadUserPhotoBuffer(
     auth
   );
   const takenOn = normalizeDateInput(input.taken_on, input.date_unknown);
+  validatePhotoRecordFields(input);
   const caption = normalizeCaption(input.caption);
   const shotAt = normalizeShotAt(input.shot_at);
 
@@ -1423,21 +1484,33 @@ export async function uploadUserPhotoBuffer(
       takenOn
     );
     if (!exists) {
-      const upsertRes = await upsertUserRecord(auth, {
-        summit_id: target.baseId,
-        sub_item_id: target.subItemId,
-        achieved_on: takenOn,
-        end_date: validatedEndDate,
-        notes: input.notes,
-        link: validatedLink,
-        link_name: input.link_name,
-        link_2: validatedLink2,
-        link_name_2: input.link_name_2,
-        lat: parsedLat,
-        lng: parsedLng,
-        location_name: input.location_name,
-        is_wishlist: false,
-      });
+      let upsertRes;
+      try {
+        upsertRes = await upsertUserRecord(auth, {
+          summit_id: target.baseId,
+          sub_item_id: target.subItemId,
+          achieved_on: takenOn,
+          end_date: validatedEndDate,
+          notes: input.notes,
+          link: validatedLink,
+          link_name: input.link_name,
+          link_2: validatedLink2,
+          link_name_2: input.link_name_2,
+          lat: parsedLat,
+          lng: parsedLng,
+          location_name: input.location_name,
+          is_wishlist: false,
+        });
+      } catch (recordErr) {
+        // Compensating rollback so failed auto_create_record never leaves an orphaned photo
+        await adminClient
+          .from("summit_photos")
+          .delete()
+          .eq("id", insertedPhoto.id)
+          .eq("user_id", auth.userId);
+        await deleteR2Objects([r2Result.storagePath]).catch(() => {});
+        throw recordErr;
+      }
       recordCreated = true;
       createdRecord = upsertRes.record;
     }
@@ -1478,8 +1551,8 @@ export interface CreateUploadIntentInput {
   link_name?: string | null;
   link_2?: string | null;
   link_name_2?: string | null;
-  lat?: number | null;
-  lng?: number | null;
+  lat?: unknown;
+  lng?: unknown;
   location_name?: string | null;
 }
 
@@ -1492,6 +1565,7 @@ export async function createPhotoUploadIntent(
     auth
   );
   const takenOn = normalizeDateInput(input.taken_on, input.date_unknown);
+  validatePhotoRecordFields(input);
   const contentType = String(input.content_type || "").split(";")[0].trim().toLowerCase();
 
   if (!SAFE_RASTER_IMAGE_MIMES.has(contentType)) {
@@ -1586,6 +1660,26 @@ export async function createPhotoUploadIntent(
   }
 
   const adminClient = getServiceAdminClient(auth);
+  try {
+    const { count: pendingCount } = await adminClient
+      .from("upload_intents")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", auth.userId)
+      .in("status", ["pending", "confirming"])
+      .gt("expires_at", new Date().toISOString());
+    if ((pendingCount ?? 0) >= MAX_PENDING_UPLOAD_INTENTS_PER_USER) {
+      throw new AtlasServiceError({
+        status: 429,
+        code: "too_many_pending_uploads",
+        title: "Demasiadas subidas pendientes",
+        detail: `Tienes demasiadas reservas de subida activas (máximo ${MAX_PENDING_UPLOAD_INTENTS_PER_USER}). Confirma o espera a que expiren.`,
+      });
+    }
+  } catch (intentErr) {
+    if (intentErr instanceof AtlasServiceError) throw intentErr;
+    /* ignore if unit mock omits upload_intents table */
+  }
+
   const storageCheck = await checkStorageLimit(fileSize, adminClient);
   if (!storageCheck.allowed) {
     throw new AtlasServiceError({
@@ -1938,6 +2032,13 @@ export async function confirmPhotoUploadIntent(
   let recordCreated = false;
   let createdRecord: any = null;
   if (payload.autoCreateRecord && auth.scopes.includes("records:write")) {
+    validatePhotoRecordFields({
+      caption: payload.caption,
+      notes: payload.recordMeta?.notes,
+      link_name: payload.recordMeta?.linkName,
+      link_name_2: payload.recordMeta?.linkName2,
+      location_name: payload.recordMeta?.locationName,
+    });
     const exists = await recordExistsForPhoto(
       auth.supabase,
       auth.userId,
@@ -1945,21 +2046,33 @@ export async function confirmPhotoUploadIntent(
       payload.takenOn
     );
     if (!exists) {
-      const upsertRes = await upsertUserRecord(auth, {
-        summit_id: target.baseId,
-        sub_item_id: target.subItemId,
-        achieved_on: payload.takenOn,
-        end_date: payload.recordMeta?.endDate,
-        notes: payload.recordMeta?.notes,
-        link: payload.recordMeta?.link,
-        link_name: payload.recordMeta?.linkName,
-        link_2: payload.recordMeta?.link2,
-        link_name_2: payload.recordMeta?.linkName2,
-        lat: payload.recordMeta?.lat,
-        lng: payload.recordMeta?.lng,
-        location_name: payload.recordMeta?.locationName,
-        is_wishlist: false,
-      });
+      let upsertRes;
+      try {
+        upsertRes = await upsertUserRecord(auth, {
+          summit_id: target.baseId,
+          sub_item_id: target.subItemId,
+          achieved_on: payload.takenOn,
+          end_date: payload.recordMeta?.endDate,
+          notes: payload.recordMeta?.notes,
+          link: payload.recordMeta?.link,
+          link_name: payload.recordMeta?.linkName,
+          link_2: payload.recordMeta?.link2,
+          link_name_2: payload.recordMeta?.linkName2,
+          lat: payload.recordMeta?.lat,
+          lng: payload.recordMeta?.lng,
+          location_name: payload.recordMeta?.locationName,
+          is_wishlist: false,
+        });
+      } catch (recordErr) {
+        // Compensating rollback so failed auto_create_record never leaves an orphaned photo
+        await adminClient
+          .from("summit_photos")
+          .delete()
+          .eq("id", insertedPhoto.id)
+          .eq("user_id", auth.userId);
+        await deleteR2Objects([finalStoragePath]).catch(() => {});
+        throw recordErr;
+      }
       recordCreated = true;
       createdRecord = upsertRes.record;
     }

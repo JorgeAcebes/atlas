@@ -394,7 +394,15 @@ function AppTabsShellInner({ children }: { children: React.ReactNode }) {
       const currentKey = currentPath + window.location.search;
       const prevHash = lastHashRef.current;
       lastHashRef.current = window.location.hash;
-      resetScrollLock();
+      requestAnimationFrame(() => {
+        if (typeof document === "undefined") return;
+        const hasActiveOverlay = document.querySelector(
+          '[role="dialog"][aria-modal="true"], .lightbox-backdrop, .collective-map-overlay'
+        );
+        if (!hasActiveOverlay) {
+          resetScrollLock();
+        }
+      });
       const tab = getTabFromPath(currentPath);
       let closingCollectiveMapOnSameTab = false;
       let statsModeChangedOnClose = false;

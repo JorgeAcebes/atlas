@@ -34,7 +34,7 @@ export async function POST(request: Request) {
         {
           status: 429,
           headers: {
-            "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString(),
+            "Retry-After": Math.max(1, Math.ceil(rateCheck.resetMs / 1000)).toString(),
             "X-RateLimit-Limit": rateCheck.limit.toString(),
             "X-RateLimit-Remaining": "0",
           },
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
         {
           status: 429,
           headers: {
-            "Retry-After": Math.ceil(userRateCheck.resetMs / 1000).toString(),
+            "Retry-After": Math.max(1, Math.ceil(userRateCheck.resetMs / 1000)).toString(),
             "X-RateLimit-Limit": userRateCheck.limit.toString(),
             "X-RateLimit-Remaining": "0",
           },
@@ -131,9 +131,16 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({
-      session: authData.session,
-    });
+    return NextResponse.json(
+      {
+        session: authData.session,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (err) {
     console.error("Error in username-login API:", err);
     return NextResponse.json(

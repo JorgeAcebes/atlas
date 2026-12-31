@@ -80,6 +80,7 @@ export type TargetProfile = {
   enable_peaks?: boolean;
   enable_countries?: boolean;
   is_public?: boolean;
+  share_notes?: boolean | null;
 };
 
 export type InitialTrackerData = {

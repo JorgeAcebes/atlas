@@ -6,6 +6,7 @@ import {
   TileLayer,
   GeoJSON,
   Marker,
+  Popup,
   useMap,
   useMapEvents,
 } from "react-leaflet";
@@ -327,6 +328,17 @@ function ExperienceMarkersLayer({
       return { zoom: 2, bounds: null };
     }
   });
+  const [activeClusterPicker, setActiveClusterPicker] = useState<{
+    lat: number;
+    lng: number;
+    records: any[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!experiencesMode || selectingLocation) {
+      setActiveClusterPicker(null);
+    }
+  }, [experiencesMode, selectingLocation]);
 
   const finiteRecords = useMemo(
     () =>
@@ -357,6 +369,7 @@ function ExperienceMarkersLayer({
   }, [map, finiteRecords.length]);
 
   useMapEvents({
+    zoomstart: () => setActiveClusterPicker(null),
     zoomend: syncViewport,
     moveend: syncViewport,
   });
@@ -375,7 +388,7 @@ function ExperienceMarkersLayer({
       return clusterExperienceRecords(
         visibleRecords,
         (lat, lng) => map.project([lat, lng], viewport.zoom),
-        { zoom: viewport.zoom, maxClusterZoom: 13 }
+        { zoom: viewport.zoom, maxClusterZoom: 11, keepCoLocatedAtMaxZoom: true }
       );
     } catch {
       return visibleRecords.map((r, idx) => ({
@@ -431,17 +444,22 @@ function ExperienceMarkersLayer({
                 if (selectingLocation || !experiencesMode) return;
                 const latSpan = Math.abs(cluster.bounds[1][0] - cluster.bounds[0][0]);
                 const lngSpan = Math.abs(cluster.bounds[1][1] - cluster.bounds[0][1]);
-                if (latSpan < 0.002 && lngSpan < 0.002) {
-                  if (map.getZoom() >= 13) {
-                    onExperienceClick?.(cluster.records[0]);
-                  } else {
-                    map.setView([cluster.lat, cluster.lng], 14, { animate: true });
-                  }
+                const isCoLocated = latSpan < 0.002 && lngSpan < 0.002;
+                if (map.getZoom() >= 11.5 || (isCoLocated && map.getZoom() >= 11)) {
+                  setActiveClusterPicker({
+                    lat: cluster.lat,
+                    lng: cluster.lng,
+                    records: cluster.records,
+                  });
+                  return;
+                }
+                if (isCoLocated) {
+                  map.setView([cluster.lat, cluster.lng], 12, { animate: true });
                   return;
                 }
                 map.fitBounds(cluster.bounds, {
                   padding: [64, 64],
-                  maxZoom: Math.min(15, Math.max(Math.round(map.getZoom()) + 3, 7)),
+                  maxZoom: Math.min(12, Math.max(Math.round(map.getZoom()) + 3, 7)),
                   animate: true,
                 });
               },
@@ -449,6 +467,47 @@ function ExperienceMarkersLayer({
           />
         );
       })}
+      {activeClusterPicker && experiencesMode && !selectingLocation && (
+        <Popup
+          position={[activeClusterPicker.lat, activeClusterPicker.lng]}
+          className="cluster-picker-popup"
+          eventHandlers={{
+            remove: () => setActiveClusterPicker(null),
+          }}
+        >
+          <div className="cluster-picker-content">
+            <div className="cluster-picker-title">
+              {activeClusterPicker.records.length} experiencias en esta zona
+            </div>
+            <div className="cluster-picker-list">
+              {activeClusterPicker.records.map((rec, idx) => {
+                const primaryTitle = rec.experience_title || rec.location_name || "Experiencia";
+                const secondary =
+                  rec.location_name && rec.location_name !== rec.experience_title
+                    ? rec.location_name
+                    : null;
+                return (
+                  <button
+                    key={rec.id || `${rec.experience_id}-${idx}`}
+                    type="button"
+                    className="cluster-picker-item"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveClusterPicker(null);
+                      onExperienceClick?.(rec);
+                    }}
+                  >
+                    <span className="cluster-picker-item-title">{primaryTitle}</span>
+                    {secondary && (
+                      <span className="cluster-picker-item-sub">{secondary}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Popup>
+      )}
     </>
   );
 }

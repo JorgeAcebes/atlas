@@ -26,6 +26,22 @@ const MAX_PHOTOS_PER_RECORD = 4;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isValidCalendarDate(dateStr: string): boolean {
+  if (!DATE_REGEX.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function isDisallowedRecordFolder(folderName: string): boolean {
+  const lower = folderName.toLowerCase();
+  return lower === "avatar" || lower.startsWith("avatar-") || lower.startsWith("avatar.");
+}
+
 const predefinedExperienceSubItems = new Map<string, Set<string>>();
 for (const cat of predefinedCategories) {
   for (const exp of cat.experiences) {
@@ -238,9 +254,15 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      if (!expectedSummitId || !DATE_REGEX.test(takenOn)) {
+      if (isDisallowedRecordFolder(folder)) {
         return NextResponse.json(
-          { error: "expectedSummitId y takenOn (YYYY-MM-DD) son obligatorios cuando commit=true." },
+          { error: "Nombre de carpeta reservado para avatares." },
+          { status: 400 }
+        );
+      }
+      if (!expectedSummitId || !isValidCalendarDate(takenOn)) {
+        return NextResponse.json(
+          { error: "expectedSummitId y takenOn (YYYY-MM-DD válido) son obligatorios cuando commit=true." },
           { status: 400 }
         );
       }
@@ -273,6 +295,12 @@ export async function POST(request: Request) {
     }
 
     if (isReplaceUpload) {
+      if (isDisallowedRecordFolder(folder)) {
+        return NextResponse.json(
+          { error: "No se pueden reemplazar fotos bajo carpetas reservadas para avatares." },
+          { status: 400 }
+        );
+      }
       if (!UUID_REGEX.test(replacePhotoId)) {
         return NextResponse.json({ error: "replacePhotoId inválido." }, { status: 400 });
       }
@@ -362,7 +390,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const uploads = await Promise.all(
+      const uploadResults = await Promise.allSettled(
         prepared.map(async (item) => {
           const storagePath = `${user.id}/${folder}/${crypto.randomUUID()}-${item.cleanFileName}`;
           const r2Result = await uploadWithRetry({
@@ -377,6 +405,40 @@ export async function POST(request: Request) {
             fileName: item.rawFileName,
           };
         })
+      );
+
+      const rejectedUpload = uploadResults.find(
+        (res): res is PromiseRejectedResult => res.status === "rejected"
+      );
+      if (rejectedUpload) {
+        const uploadedPaths = uploadResults
+          .filter(
+            (
+              res
+            ): res is PromiseFulfilledResult<{
+              publicUrl: string;
+              storagePath: string;
+              fileSize: number;
+              fileName: string;
+            }> => res.status === "fulfilled"
+          )
+          .map((res) => res.value.storagePath);
+        if (uploadedPaths.length > 0) {
+          await deleteR2Objects(uploadedPaths).catch(() => {});
+        }
+        throw rejectedUpload.reason;
+      }
+
+      const uploads = uploadResults.map(
+        (res) =>
+          (
+            res as PromiseFulfilledResult<{
+              publicUrl: string;
+              storagePath: string;
+              fileSize: number;
+              fileName: string;
+            }>
+          ).value
       );
 
       let insertedPhotos: any[] | null = null;

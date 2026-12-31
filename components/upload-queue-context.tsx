@@ -63,11 +63,13 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
   const [jobs, setJobs] = useState<UploadJobState[]>([]);
   const [notices, setNotices] = useState<NoticeToastState[]>([]);
   const mountedRef = useRef(true);
+  const sessionGenRef = useRef(0);
   const dismissTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSignedOutClear = useCallback(() => {
+    sessionGenRef.current += 1;
     Object.values(dismissTimersRef.current).forEach(clearTimeout);
     dismissTimersRef.current = {};
     setJobs((prev) => {
@@ -89,12 +91,11 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     mountedRef.current = true;
-    const timers = dismissTimersRef.current;
     window.addEventListener(SIGNED_OUT_EVENT, handleSignedOutClear);
     return () => {
       mountedRef.current = false;
       window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOutClear);
-      Object.values(timers).forEach(clearTimeout);
+      Object.values(dismissTimersRef.current).forEach(clearTimeout);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (noticeExitTimerRef.current) clearTimeout(noticeExitTimerRef.current);
     };
@@ -165,6 +166,7 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
   }, [hasActiveUploads]);
 
   const executeJob = useCallback(async (jobId: string, job: EnqueuePhotoUploadJob) => {
+    const mySessionGen = sessionGenRef.current;
     try {
       if (!supabase) {
         throw new Error("Cliente Supabase no disponible.");
@@ -194,6 +196,7 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
 
       const { data: freshSessionData } = await supabase.auth.getSession();
       const freshSession = freshSessionData?.session || job.session;
+      if (sessionGenRef.current !== mySessionGen) return;
       const completedTempIds = new Set<string>();
       await uploadPhotoBlobsBatch({
         items: validItems.map((item, idx) => ({
@@ -210,23 +213,41 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
         onChunkUploaded: async (chunkResults, chunkIndices) => {
           const chunkItems = chunkIndices.map((idx) => validItems[idx]);
           const chunkBlobs = chunkIndices.map((idx) => compressedBlobs[idx]);
-          const serverInserted = chunkResults
-            .map((res) => res.insertedPhoto)
-            .filter((row): row is SummitPhoto => Boolean(row && row.id));
+          if (sessionGenRef.current !== mySessionGen) {
+            chunkItems.forEach((item) => {
+              if (item.tempUrl.startsWith("blob:")) {
+                try {
+                  URL.revokeObjectURL(item.tempUrl);
+                } catch {
+                  /* ignore */
+                }
+              }
+            });
+            return;
+          }
 
-          let insertedPhotos: SummitPhoto[];
-          if (serverInserted.length === chunkResults.length) {
-            insertedPhotos = serverInserted;
-          } else {
-            const rowsToInsert = chunkResults.map((res, idx) => ({
-              user_id: job.userId,
-              summit_id: job.expectedSummitId,
-              storage_path: res.storagePath,
-              public_url: res.publicUrl,
-              file_size: res.fileSize,
-              taken_on: job.takenOn,
-              shot_at: chunkItems[idx].shotAt,
-            }));
+          const missingIndices: number[] = [];
+          const mergedByPos: Array<SummitPhoto | null> = chunkResults.map((res, idx) => {
+            if (res.insertedPhoto && res.insertedPhoto.id) {
+              return res.insertedPhoto as SummitPhoto;
+            }
+            missingIndices.push(idx);
+            return null;
+          });
+
+          if (missingIndices.length > 0) {
+            const rowsToInsert = missingIndices.map((idx) => {
+              const res = chunkResults[idx];
+              return {
+                user_id: job.userId,
+                summit_id: job.expectedSummitId,
+                storage_path: res.storagePath,
+                public_url: res.publicUrl,
+                file_size: res.fileSize,
+                taken_on: job.takenOn,
+                shot_at: chunkItems[idx].shotAt,
+              };
+            });
 
             const { data: insertedData, error: dbError } = await supabase!
               .from("summit_photos")
@@ -238,8 +259,14 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
                 dbError?.message || "No se pudieron guardar las fotos en la base de datos."
               );
             }
-            insertedPhotos = insertedData as SummitPhoto[];
+            missingIndices.forEach((pos, i) => {
+              if (insertedData[i]) {
+                mergedByPos[pos] = insertedData[i] as SummitPhoto;
+              }
+            });
           }
+
+          const insertedPhotos = mergedByPos.filter((row): row is SummitPhoto => Boolean(row));
 
           await Promise.all(
             insertedPhotos.map((row, idx) => {
@@ -254,10 +281,12 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
           const chunkTempIds = chunkItems.map((item) => item.tempId);
           chunkTempIds.forEach((id) => completedTempIds.add(id));
 
-          job.onComplete({
-            inserted: insertedPhotos,
-            replacedTempIds: chunkTempIds,
-          });
+          if (sessionGenRef.current === mySessionGen) {
+            job.onComplete({
+              inserted: insertedPhotos,
+              replacedTempIds: chunkTempIds,
+            });
+          }
 
           setTimeout(() => {
             chunkItems.forEach((item) => {

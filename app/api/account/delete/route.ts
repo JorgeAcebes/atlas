@@ -114,11 +114,19 @@ export async function POST(request: Request) {
       typeof body?.confirmation === "string" ? body.confirmation.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
 
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from("profiles")
       .select("username")
       .eq("id", user.id)
       .maybeSingle();
+
+    if (profileErr) {
+      console.error("Error verifying profile before account deletion:", profileErr.message);
+      return NextResponse.json(
+        { error: "No se pudo verificar el perfil para confirmar el borrado." },
+        { status: 500 }
+      );
+    }
 
     if (profile?.username) {
       const expected = `atlas-${profile.username.toLowerCase().trim()}`;
@@ -137,7 +145,13 @@ export async function POST(request: Request) {
         : [];
     const hasEmailProvider = providers.length === 0 || providers.includes("email");
 
-    if (hasEmailProvider && user.email && anonKey) {
+    if (hasEmailProvider && user.email) {
+      if (!anonKey) {
+        return NextResponse.json(
+          { error: "Servicio de verificación temporalmente no disponible." },
+          { status: 503 }
+        );
+      }
       if (!password) {
         return NextResponse.json(
           { error: "Por seguridad, introduce tu contraseña actual para confirmar la eliminación." },

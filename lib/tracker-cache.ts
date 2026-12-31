@@ -48,20 +48,49 @@ export function scheduleLocalCacheWrite(key: string, value: unknown, delayMs = 3
 }
 
 /**
- * Lightweight O(1) fingerprint replacing full JSON.stringify array comparisons.
+ * Fast O(n) FNV-1a fingerprint covering all mutable fields so edits to notes,
+ * links, dates, or middle rows always trigger React state updates on refresh.
  */
 export function computeRecordsFingerprint(
   items: ReadonlyArray<Record<string, any>>
 ): string {
   const len = items.length;
   if (len === 0) return "0";
-  const first = items[0];
-  const last = items[len - 1];
-  const fId = first?.id || first?.summit_id || first?.experience_id || "";
-  const fTs = first?.updated_at || first?.created_at || first?.achieved_on || "";
-  const lId = last?.id || last?.summit_id || last?.experience_id || "";
-  const lTs = last?.updated_at || last?.created_at || last?.achieved_on || "";
-  return `${len}:${fId}:${fTs}:${lId}:${lTs}`;
+  let hash = 0x811c9dc5;
+  const feed = (val: unknown) => {
+    const s = val === undefined || val === null ? "" : String(val);
+    for (let i = 0; i < s.length; i++) {
+      hash ^= s.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    hash ^= 0x1f;
+    hash = Math.imul(hash, 0x01000193);
+  };
+  for (let i = 0; i < len; i++) {
+    const item = items[i];
+    if (!item) continue;
+    feed(item.id);
+    feed(item.summit_id ?? item.experience_id);
+    feed(item.sub_item_id);
+    feed(item.achieved_on);
+    feed(item.end_date);
+    feed(item.updated_at ?? item.created_at);
+    feed(item.notes);
+    feed(item.link);
+    feed(item.link_2);
+    feed(item.link_name);
+    feed(item.link_name_2);
+    feed(item.trip_group_id);
+    feed(item.is_wishlist);
+    feed(item.location_name);
+    feed(item.lat);
+    feed(item.lng);
+    feed(item.caption);
+    feed(item.taken_on);
+    feed(item.storage_path);
+    feed(item.name);
+  }
+  return `${len}:${(hash >>> 0).toString(16)}`;
 }
 
 /**

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { authenticateApiRequest, type ApiScope } from "@/lib/api-auth";
+import {
+  authenticateApiRequest,
+  type ApiScope,
+  type AuthenticatedApiContext,
+} from "@/lib/api-auth";
 import {
   API_CORS_HEADERS,
   buildRateLimitHeaders,
@@ -484,20 +488,12 @@ function toolError(payload: {
 async function executeToolCall(
   name: string,
   args: Record<string, any>,
-  request: Request,
-  baseUrl: string,
-  supabaseAdminOverride?: any
+  auth: AuthenticatedApiContext,
+  baseUrl: string
 ) {
   try {
     if (name === "search_catalog") {
-      const optAuth = await authenticateApiRequest(request, {
-        optional: true,
-        supabaseAdminOverride,
-      });
-      const auth =
-        optAuth.ok && optAuth.auth && optAuth.auth.scopes.includes("read")
-          ? optAuth.auth
-          : null;
+      const scopedAuth = auth.scopes.includes("read") ? auth : null;
       const type = String(args.type || "all").toLowerCase();
       const q = typeof args.q === "string" ? args.q : undefined;
       const limit = typeof args.limit === "number" ? args.limit : 25;
@@ -524,7 +520,7 @@ async function executeToolCall(
             category: typeof args.category === "string" ? args.category : undefined,
             limit,
           },
-          auth
+          scopedAuth
         );
       }
       if (!out.countries && !out.peaks && !out.experiences) {
@@ -558,28 +554,14 @@ async function executeToolCall(
       });
     }
 
-    const authRes = await authenticateApiRequest(request, {
-      requiredScope,
-      supabaseAdminOverride,
-    });
-    if (!authRes.ok || !authRes.auth) {
-      const fail = !authRes.ok
-        ? authRes
-        : {
-            code: "unauthorized",
-            title: "Autenticación requerida",
-            detail: "Falta token de autenticación.",
-            resolution: `Configura Authorization: Bearer atlas_live_... desde ${baseUrl}/developers.`,
-          };
+    if (!auth.scopes.includes(requiredScope)) {
       return toolError({
-        code: fail.code,
-        title: fail.title,
-        detail: fail.detail,
-        resolution: fail.resolution,
+        code: "insufficient_scope",
+        title: "Permisos insuficientes",
+        detail: `Esta API Key no incluye el permiso '${requiredScope}'.`,
+        resolution: `Genera una API Key con el scope '${requiredScope}' en ${baseUrl}/developers.`,
       });
     }
-
-    const auth = authRes.auth;
 
     switch (name) {
       case "get_my_profile": {
@@ -772,9 +754,8 @@ async function executeToolCall(
 
 async function processSingleRpcMessage(
   msg: JsonRpcRequest,
-  request: Request,
-  baseUrl: string,
-  supabaseAdminOverride?: any
+  auth: AuthenticatedApiContext,
+  baseUrl: string
 ): Promise<JsonRpcResponse | null> {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     return {
@@ -813,7 +794,7 @@ async function processSingleRpcMessage(
             version: "1.0.0",
           },
           instructions:
-            "Use `search_catalog` to find exact country (`country-*`), Spanish peak, or experience IDs. Authenticate with `Authorization: Bearer atlas_live_...` (created at /developers) or a Supabase JWT, then call `upload_photo` (<=3.2 MB base64) or `create_photo_upload_intent` + PUT + `confirm_photo_upload` (up to 15 MB).",
+            "This MCP server requires authentication on connection (`Authorization: Bearer atlas_live_...` or a Supabase JWT). Backend Supabase and Cloudflare R2 credentials are managed server-side; never pass API keys as tool arguments. Use `search_catalog` to find exact country (`country-*`), Spanish peak, or experience IDs, then call `upload_photo` (<=3.2 MB base64) or `create_photo_upload_intent` + PUT + `confirm_photo_upload` (up to 15 MB).",
         },
       };
     }
@@ -840,9 +821,8 @@ async function processSingleRpcMessage(
       const result = await executeToolCall(
         toolName,
         args,
-        request,
-        baseUrl,
-        supabaseAdminOverride
+        auth,
+        baseUrl
       );
       return { jsonrpc: "2.0", id, result };
     }
@@ -1042,6 +1022,37 @@ export async function handleMcpPost(
     );
   }
 
+  const authRes = await authenticateApiRequest(request, {
+    supabaseAdminOverride: options?.supabaseAdminOverride,
+  });
+  if (!authRes.ok || !authRes.auth) {
+    const status = !authRes.ok ? authRes.status : 401;
+    const code = !authRes.ok ? authRes.code : "unauthorized";
+    const detail = !authRes.ok
+      ? authRes.detail
+      : "Falta el token de autenticación. Envía 'Authorization: Bearer <token>' o 'X-API-Key: <atlas_live_...>'.";
+    const resolution = !authRes.ok
+      ? authRes.resolution
+      : `Genera una API Key personal en ${baseUrl}/developers.`;
+    const authHeaders = !authRes.ok && authRes.headers
+      ? authRes.headers
+      : { "WWW-Authenticate": 'Bearer realm="atlas-api"' };
+    return jsonResponse(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: status === 401 ? -32001 : -32000,
+          message: detail,
+          data: { code, resolution },
+        },
+      },
+      status,
+      { ...rateHeaders, ...authHeaders }
+    );
+  }
+  const auth = authRes.auth;
+
   let parsedBody: unknown;
   try {
     parsedBody = await request.json();
@@ -1085,6 +1096,7 @@ export async function handleMcpPost(
       );
     }
 
+    let latestRateHeaders = rateHeaders;
     for (let i = 1; i < parsedBody.length; i++) {
       const extraRate = await checkDistributedRateLimit(
         mcpRateLimiter,
@@ -1093,6 +1105,7 @@ export async function handleMcpPost(
         120,
         rateAdmin
       );
+      latestRateHeaders = buildRateLimitHeaders(extraRate);
       if (!extraRate.success) {
         return jsonResponse(
           {
@@ -1104,7 +1117,7 @@ export async function handleMcpPost(
             },
           },
           429,
-          buildRateLimitHeaders(extraRate)
+          latestRateHeaders
         );
       }
     }
@@ -1113,9 +1126,8 @@ export async function handleMcpPost(
     for (const item of parsedBody) {
       const res = await processSingleRpcMessage(
         item as JsonRpcRequest,
-        request,
-        baseUrl,
-        options?.supabaseAdminOverride
+        auth,
+        baseUrl
       );
       if (res !== null) {
         responses.push(res);
@@ -1125,18 +1137,17 @@ export async function handleMcpPost(
     if (responses.length === 0) {
       return new NextResponse(null, {
         status: 202,
-        headers: { ...API_CORS_HEADERS, ...rateHeaders },
+        headers: { ...API_CORS_HEADERS, ...latestRateHeaders },
       });
     }
 
-    return jsonResponse(responses, 200, rateHeaders);
+    return jsonResponse(responses, 200, latestRateHeaders);
   }
 
   const singleRes = await processSingleRpcMessage(
     parsedBody as JsonRpcRequest,
-    request,
-    baseUrl,
-    options?.supabaseAdminOverride
+    auth,
+    baseUrl
   );
 
   if (singleRes === null) {
@@ -1197,6 +1208,7 @@ export async function handleMcpGet(request: Request): Promise<NextResponse> {
       headers: {
         "Content-Type": "text/markdown; charset=utf-8",
         ...API_CORS_HEADERS,
+        ...rateHeaders,
       },
     });
   }
@@ -1208,6 +1220,7 @@ export async function handleMcpGet(request: Request): Promise<NextResponse> {
     endpoint: `${baseUrl}/mcp`,
     protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
     authentication: {
+      required: true,
       schemes: ["bearer (atlas_live_... API Key)", "bearer (Supabase JWT)"],
       createKeyUrl: `${baseUrl}/developers`,
     },

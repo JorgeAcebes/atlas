@@ -189,7 +189,7 @@ export function useTrackerData({
   const [tripCompanionsMap, setTripCompanionsMap] = useState<Record<string, CompanionProfile[]>>({});
   const [userFollowingSet, setUserFollowingSet] = useState<Set<string>>(new Set());
 
-  const prevTargetIdRef = useRef(targetId);
+  const [loadedTargetId, setLoadedTargetId] = useState<string | undefined>(targetId);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handleSignedOut = () => {
@@ -201,8 +201,7 @@ export function useTrackerData({
     return () => window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOut);
   }, []);
   useEffect(() => {
-    if (prevTargetIdRef.current !== targetId) {
-      prevTargetIdRef.current = targetId;
+    if (loadedTargetId !== targetId) {
       setAscents(getInitialTrackerList<Ascent>("ascents", targetId, cachedAscentsByUser));
       setPhotos(getInitialTrackerList<SummitPhoto>("photos", targetId, cachedPhotosByUser));
       setExperienceRecords(
@@ -217,62 +216,63 @@ export function useTrackerData({
       setHiddenItems(
         getInitialTrackerList<HiddenItem>("hidden_items", targetId, cachedHiddenItemsByUser)
       );
+      setLoadedTargetId(targetId);
     }
-  }, [targetId]);
+  }, [targetId, loadedTargetId]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedAscentsByUser[targetId] = ascents;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_ascents_${targetId}`, ascents);
       }
     }
-  }, [ascents, targetId, isReadOnly]);
+  }, [ascents, targetId, loadedTargetId, isReadOnly]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedExperienceRecordsByUser[targetId] = experienceRecords;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_exp_records_${targetId}`, experienceRecords);
       }
     }
-  }, [experienceRecords, targetId, isReadOnly]);
+  }, [experienceRecords, targetId, loadedTargetId, isReadOnly]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedPhotosByUser[targetId] = photos;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_photos_${targetId}`, photos);
       }
     }
-  }, [photos, targetId, isReadOnly]);
+  }, [photos, targetId, loadedTargetId, isReadOnly]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedCustomExperiencesByUser[targetId] = customExperiences;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_custom_exp_${targetId}`, customExperiences);
       }
     }
-  }, [customExperiences, targetId, isReadOnly]);
+  }, [customExperiences, targetId, loadedTargetId, isReadOnly]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedCustomCategoriesByUser[targetId] = customCategories;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_custom_cat_${targetId}`, customCategories);
       }
     }
-  }, [customCategories, targetId, isReadOnly]);
+  }, [customCategories, targetId, loadedTargetId, isReadOnly]);
 
   useEffect(() => {
-    if (targetId && prevTargetIdRef.current === targetId) {
+    if (targetId && loadedTargetId === targetId) {
       cachedHiddenItemsByUser[targetId] = hiddenItems;
       if (!isReadOnly) {
         scheduleLocalCacheWrite(`app_tracker_hidden_items_${targetId}`, hiddenItems);
       }
     }
-  }, [hiddenItems, targetId, isReadOnly]);
+  }, [hiddenItems, targetId, loadedTargetId, isReadOnly]);
 
   // Derive accepted following set from shared social cache without duplicate connections queries
   useEffect(() => {
@@ -513,7 +513,7 @@ export function useTrackerData({
         supabase
           .from("ascents")
           .select(
-            "id, summit_id, achieved_on, end_date, trip_group_id, notes, is_wishlist, link, link_name, link_2, link_name_2"
+            "id, summit_id, achieved_on, end_date, updated_at, trip_group_id, notes, is_wishlist, link, link_name, link_2, link_name_2"
           )
           .eq("user_id", effectiveTargetId)
           .order("achieved_on", { ascending: false }),
@@ -546,8 +546,12 @@ export function useTrackerData({
 
       if (cancelled) return;
 
+      const maskNotes = isReadOnly && targetProfile?.share_notes === false;
+
       if (ascentResult.data) {
-        const nextData = ascentResult.data as Ascent[];
+        const nextData = (ascentResult.data as Ascent[]).map((a) =>
+          maskNotes ? { ...a, notes: null } : a
+        );
         const prevData = cachedAscentsByUser[effectiveTargetId] || [];
         if (
           prevData.length !== nextData.length ||
@@ -572,7 +576,9 @@ export function useTrackerData({
       }
 
       if (expResult.data) {
-        const nextData = expResult.data as ExperienceRecord[];
+        const nextData: ExperienceRecord[] = (expResult.data as ExperienceRecord[]).map((r) =>
+          maskNotes ? { ...r, notes: undefined } : r
+        );
         cachedExperienceRecordsByUser[effectiveTargetId] = nextData;
         setExperienceRecords(nextData);
         scheduleLocalCacheWrite(`app_tracker_exp_records_${effectiveTargetId}`, nextData);

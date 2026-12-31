@@ -549,7 +549,15 @@ export function StatsModal({
     setLightboxIndex(null);
 
     if (wasInLightbox && typeof window !== "undefined") {
-      window.history.replaceState({ statsGallery: true }, "", "#galeria");
+      const prevState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
+      window.history.replaceState(
+        { ...prevState, statsGallery: true },
+        "",
+        "#galeria"
+      );
     }
     if (onGoToRecord) {
       onGoToRecord(summitId);
@@ -700,7 +708,7 @@ export function StatsModal({
           <div
             className={`app-mode-switch ${
               activeMode === "peaks" ? "app-mode-switch--peaks" : "app-mode-switch--countries"
-            }`}
+            }${canShowPeaks && canShowCountries ? "" : " app-mode-switch--single"}`}
             role="tablist"
           >
             <div className="app-mode-switch__indicator" />

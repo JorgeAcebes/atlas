@@ -344,6 +344,57 @@ export async function deleteR2Prefix(prefix: string): Promise<boolean> {
 }
 
 /**
+ * Deletes orphaned staging objects in Cloudflare R2 older than maxAgeMs (default 1 hour).
+ */
+export async function deleteExpiredStagingObjects(
+  maxAgeMs = 60 * 60 * 1000
+): Promise<{ deletedCount: number; ok: boolean }> {
+  if (!isR2Configured()) return { deletedCount: 0, ok: false };
+  try {
+    const { bucket } = getSanitizedR2Credentials();
+    const client = getR2Client();
+    const cutoff = Date.now() - Math.max(60 * 1000, maxAgeMs);
+    let continuationToken: string | undefined = undefined;
+    let deletedCount = 0;
+    let allSucceeded = true;
+
+    do {
+      const listRes: {
+        Contents?: Array<{ Key?: string; LastModified?: Date }>;
+        IsTruncated?: boolean;
+        NextContinuationToken?: string;
+      } = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: "staging/",
+          ContinuationToken: continuationToken,
+        })
+      );
+
+      const expiredKeys = (listRes.Contents || [])
+        .filter((obj) => obj.Key && obj.LastModified && obj.LastModified.getTime() < cutoff)
+        .map((obj) => obj.Key!);
+
+      if (expiredKeys.length > 0) {
+        const deleted = await deleteR2Objects(expiredKeys);
+        if (deleted) {
+          deletedCount += expiredKeys.length;
+        } else {
+          allSucceeded = false;
+        }
+      }
+
+      continuationToken = listRes.IsTruncated ? listRes.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return { deletedCount, ok: allSucceeded };
+  } catch (err) {
+    console.error("Error cleaning up expired R2 staging objects:", err);
+    return { deletedCount: 0, ok: false };
+  }
+}
+
+/**
  * Generates a short-lived presigned PUT URL so external agents can upload large photos (>4 MB up to 15 MB)
  * directly to Cloudflare R2 without hitting Vercel's 4.5 MB serverless body limit.
  */

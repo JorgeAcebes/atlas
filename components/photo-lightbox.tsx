@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { getTopmostActiveDialog } from "@/lib/focus-trap";
+import { useScrollLock } from "@/lib/scroll-lock";
 import { isBrowserOffline, OFFLINE_TITLE } from "@/lib/offline-utils";
 import {
   getCachedLightboxUrl,
@@ -277,6 +279,8 @@ export function PhotoLightbox({
   const currentPhoto = photos[currentIndex];
 
   const [mounted, setMounted] = useState(false);
+  const lightboxContainerRef = useRef<HTMLDivElement | null>(null);
+  useScrollLock(true);
   useEffect(() => {
     setMounted(true);
     document.body.classList.add("lightbox-open");
@@ -420,10 +424,8 @@ export function PhotoLightbox({
       ) {
         return;
       }
-      if (
-        typeof document !== "undefined" &&
-        document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > 1
-      ) {
+      const topmost = typeof document !== "undefined" ? getTopmostActiveDialog(document) : null;
+      if (topmost && lightboxContainerRef.current && topmost !== lightboxContainerRef.current) {
         return;
       }
       if (e.key === "Escape") {
@@ -614,7 +616,7 @@ export function PhotoLightbox({
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       );
-      pinchDistRef.current = dist;
+      pinchDistRef.current = Math.max(1, dist);
       pinchScaleRef.current = scaleRef.current;
       touchStartPosRef.current = null;
       touchStartSwipeRef.current = null;
@@ -651,6 +653,7 @@ export function PhotoLightbox({
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (e.touches.length === 2 && pinchDistRef.current !== null) {
+      if (pinchDistRef.current < 1) return;
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -828,6 +831,7 @@ export function PhotoLightbox({
 
   return createPortal(
     <div
+      ref={lightboxContainerRef}
       className="lightbox-backdrop"
       role="dialog"
       aria-modal="true"

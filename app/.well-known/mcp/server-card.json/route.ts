@@ -31,7 +31,7 @@ export async function GET(request: Request) {
             name: "Authorization",
             description:
               "Personal API Key (`Bearer atlas_live_...` generated at /developers) or Supabase user JWT",
-            isRequired: false,
+            isRequired: true,
             isSecret: true,
           },
         ],

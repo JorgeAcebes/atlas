@@ -163,14 +163,18 @@ export function RecordFormModal({
   const [selectedCompanions, setSelectedCompanions] = useState<CompanionProfile[]>(
     initialDraft.selectedCompanions
   );
+  const userEditedCompanionsRef = useRef(false);
   const [files, setFiles] = useState<File[]>(initialDraft.files);
   const [deletedRecordPhotoIds, setDeletedRecordPhotoIds] = useState<string[]>(
     initialDraft.deletedRecordPhotoIds
   );
 
   // Synchronize async companion fetches or returning from map location picker cleanly
+  // without clobbering manual companion changes made before the async fetch finished.
   useEffect(() => {
-    setSelectedCompanions(initialDraft.selectedCompanions);
+    if (!userEditedCompanionsRef.current) {
+      setSelectedCompanions(initialDraft.selectedCompanions);
+    }
   }, [initialDraft.selectedCompanions]);
 
   useEffect(() => {
@@ -911,7 +915,10 @@ export function RecordFormModal({
         <CompanionSelector
           mode={isPeaks ? "peaks" : isExp ? "experience" : "countries"}
           selectedCompanions={selectedCompanions}
-          onChange={setSelectedCompanions}
+          onChange={(next) => {
+            userEditedCompanionsRef.current = true;
+            setSelectedCompanions(next);
+          }}
           existingStatuses={initialDraft.companionStatuses}
         />
 

@@ -25,6 +25,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<RankedSearchResult[]>([]);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const map = useMap();
   const divRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +46,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
 
   useEffect(() => {
     setResults(rankMapSearchItems(items, query, 8));
+    setActiveIndex(-1);
   }, [query, items]);
 
   const selectItem = (item: SearchItem) => {
@@ -108,53 +110,95 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
           borderBottom: results.length ? "1px solid #eaeaea" : "none", 
           cursor: expanded ? "default" : "pointer" 
         }} 
-        onClick={() => { if (!expanded) setExpanded(true); }}
       >
-        <svg 
-          width="18" 
-          height="18" 
-          viewBox="0 0 24 24" 
-          fill="none" 
-          stroke="currentColor" 
-          strokeWidth="2" 
-          strokeLinecap="round" 
-          strokeLinejoin="round" 
-          style={{ color: "#666", flexShrink: 0, cursor: expanded ? "pointer" : "pointer" }} 
-          onClick={(e) => { 
-            if (expanded) { 
-              e.stopPropagation(); 
-              setExpanded(false); 
-              setQuery(""); 
-              setResults([]); 
-            } 
+        <button
+          type="button"
+          aria-label={expanded ? "Cerrar búsqueda" : "Buscar en el mapa"}
+          aria-expanded={expanded}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (expanded) {
+              setExpanded(false);
+              setQuery("");
+              setResults([]);
+              setActiveIndex(-1);
+            } else {
+              setExpanded(true);
+            }
+          }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            border: "none",
+            background: "transparent",
+            padding: 0,
+            width: expanded ? 22 : "100%",
+            height: expanded ? 22 : "100%",
+            color: "#666",
+            flexShrink: 0,
+            cursor: "pointer",
           }}
         >
-          {expanded ? (
-            <g>
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </g>
-          ) : (
-            <g>
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </g>
-          )}
-        </svg>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {expanded ? (
+              <g>
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </g>
+            ) : (
+              <g>
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </g>
+            )}
+          </svg>
+        </button>
         {expanded && (
           <input 
             ref={inputRef}
             type="text" 
+            role="combobox"
+            aria-label={placeholder}
+            aria-expanded={results.length > 0}
+            aria-controls="map-search-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={
+              activeIndex >= 0 && results[activeIndex]
+                ? `map-search-option-${activeIndex}`
+                : undefined
+            }
             enterKeyHint="search"
             placeholder={placeholder} 
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === "Enter") {
+              if (e.key === "ArrowDown") {
                 e.preventDefault();
                 if (results.length > 0) {
-                  selectItem(results[0].item);
+                  setActiveIndex((prev) => (prev + 1) % results.length);
+                }
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (results.length > 0) {
+                  setActiveIndex((prev) => (prev <= 0 ? results.length - 1 : prev - 1));
+                }
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (results.length > 0) {
+                  const chosen = activeIndex >= 0 ? results[activeIndex] : results[0];
+                  selectItem(chosen.item);
                 } else {
                   inputRef.current?.blur();
                 }
@@ -164,6 +208,7 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
                 setExpanded(false);
                 setQuery("");
                 setResults([]);
+                setActiveIndex(-1);
               }
             }}
             onFocus={() => {
@@ -185,13 +230,27 @@ export function MapSearchControl({ items, onSelect, placeholder = "Buscar...", o
         )}
       </div>
       {expanded && results.length > 0 && (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 250, overflowY: "auto" }}>
+        <ul
+          id="map-search-listbox"
+          role="listbox"
+          aria-label="Resultados de búsqueda en el mapa"
+          style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 250, overflowY: "auto" }}
+        >
           {results.map(({ item, matchedByKeywordOnly }, i) => (
             <li 
               key={item.id || i} 
-              style={{ padding: "10px 14px", cursor: "pointer", borderBottom: i < results.length - 1 ? "1px solid #f0f0f0" : "none", transition: "background 0.1s" }}
-              onMouseEnter={e => e.currentTarget.style.background = "#f5f5f5"}
-              onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              id={`map-search-option-${i}`}
+              role="option"
+              aria-selected={i === activeIndex}
+              style={{
+                padding: "10px 14px",
+                cursor: "pointer",
+                background: i === activeIndex ? "#f0f4f8" : "transparent",
+                borderBottom: i < results.length - 1 ? "1px solid #f0f0f0" : "none",
+                transition: "background 0.1s",
+              }}
+              onMouseEnter={() => setActiveIndex(i)}
+              onMouseLeave={() => setActiveIndex(-1)}
               onClick={() => selectItem(item)}
             >
               <div style={{ fontSize: 13, fontWeight: 500, color: "#333" }}>{item.name}</div>

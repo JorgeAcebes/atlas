@@ -129,6 +129,17 @@ export function ProfileSettings({
     };
   }, [session.user.id]);
 
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !showDeleteModal && !saving) {
@@ -275,7 +286,9 @@ export function ProfileSettings({
         if (onProfileUpdate) {
           onProfileUpdate(updates);
         }
-        setTimeout(() => {
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = setTimeout(() => {
+          closeTimerRef.current = null;
           onClose();
         }, 750);
       }

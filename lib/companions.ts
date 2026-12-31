@@ -149,6 +149,9 @@ export async function acceptTripInvitation(
         .eq("user_id", invitation.inviter_id)
         .eq("summit_id", invitation.item_id)
         .eq("achieved_on", invitation.start_date)
+        .neq("is_wishlist", true)
+        .order("created_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
       if (inviterAscent?.trip_group_id) {
         effectiveTripGroupId = inviterAscent.trip_group_id;
@@ -159,7 +162,8 @@ export async function acceptTripInvitation(
         .select("trip_group_id")
         .eq("user_id", invitation.inviter_id)
         .eq("experience_id", invitation.item_id)
-        .eq("achieved_on", invitation.start_date);
+        .eq("achieved_on", invitation.start_date)
+        .neq("is_wishlist", true);
 
       if (invitation.sub_item_id) {
         inviterExpQuery = inviterExpQuery.eq("sub_item_id", invitation.sub_item_id);
@@ -184,6 +188,9 @@ export async function acceptTripInvitation(
         .eq("user_id", currentUserId)
         .eq("summit_id", invitation.item_id)
         .eq("achieved_on", invitation.start_date)
+        .neq("is_wishlist", true)
+        .order("created_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (existingExact?.id) {
@@ -205,6 +212,7 @@ export async function acceptTripInvitation(
             .eq("user_id", currentUserId)
             .eq("summit_id", invitation.item_id)
             .eq("achieved_on", "1900-01-01")
+            .neq("is_wishlist", true)
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle();
@@ -267,7 +275,8 @@ export async function acceptTripInvitation(
         .select("id")
         .eq("user_id", currentUserId)
         .eq("experience_id", invitation.item_id)
-        .eq("achieved_on", invitation.start_date);
+        .eq("achieved_on", invitation.start_date)
+        .neq("is_wishlist", true);
 
       if (invitation.sub_item_id) {
         exactQuery = exactQuery.eq("sub_item_id", invitation.sub_item_id);
@@ -275,7 +284,10 @@ export async function acceptTripInvitation(
         exactQuery = exactQuery.is("sub_item_id", null);
       }
 
-      const { data: existingExact } = await exactQuery.maybeSingle();
+      const { data: existingExact } = await exactQuery
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
       if (existingExact?.id) {
         createdRecordId = existingExact.id;
@@ -297,7 +309,8 @@ export async function acceptTripInvitation(
             .select("id")
             .eq("user_id", currentUserId)
             .eq("experience_id", invitation.item_id)
-            .eq("achieved_on", "1900-01-01");
+            .eq("achieved_on", "1900-01-01")
+            .neq("is_wishlist", true);
 
           if (invitation.sub_item_id) {
             unknownQuery = unknownQuery.eq("sub_item_id", invitation.sub_item_id);
@@ -369,16 +382,19 @@ export async function acceptTripInvitation(
       }
     }
 
-    // Update invitation status
+    // Update invitation status WITHOUT mutating immutable trip_group_id (migration 043)
     const { error: updErr } = await supabase
       .from("record_companions")
       .update({
         status: "accepted",
-        trip_group_id: effectiveTripGroupId,
         companion_record_id: createdRecordId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", invitation.id);
+
+    if (updErr) {
+      return { success: false, error: updErr.message };
+    }
 
     // Clean up any stale duplicate invitations between this inviter and companion for this item and date
     let dupCleanupQuery = supabase
@@ -399,10 +415,6 @@ export async function acceptTripInvitation(
     }
 
     await dupCleanupQuery;
-
-    if (updErr) {
-      return { success: false, error: updErr.message };
-    }
 
     return {
       success: true,
@@ -463,12 +475,15 @@ export async function unlinkCompanion(
       // Unlink companion record
       if (comp.companion_record_id) {
         const table = comp.record_type === "ascent" ? "ascents" : "experience_records";
-        await supabase
+        const { error: recErr } = await supabase
           .from(table)
           .update({ trip_group_id: null })
           .eq("id", comp.companion_record_id);
+        if (recErr) {
+          return { success: false, error: recErr.message };
+        }
       }
-      await supabase
+      const { error: updErr } = await supabase
         .from("record_companions")
         .update({
           status: "separated",
@@ -476,12 +491,18 @@ export async function unlinkCompanion(
           updated_at: new Date().toISOString(),
         })
         .eq("id", companionRecordId);
+      if (updErr) {
+        return { success: false, error: updErr.message };
+      }
     } else if (comp.inviter_id === currentUserId) {
       // Inviter removes companion
-      await supabase
+      const { error: delErr } = await supabase
         .from("record_companions")
         .delete()
         .eq("id", companionRecordId);
+      if (delErr) {
+        return { success: false, error: delErr.message };
+      }
     }
 
     return { success: true };
@@ -542,7 +563,7 @@ export async function syncMutualTripInvitations({
     }
 
     const matchingInv = companionInvs.find((inv: any) => {
-      if (subItemId && inv.sub_item_id !== subItemId) return false;
+      if ((subItemId || null) !== (inv.sub_item_id || null)) return false;
       return datesOverlap(startDate, endDate, inv.start_date, inv.end_date);
     });
 
@@ -643,7 +664,7 @@ export async function syncMutualTripInvitationsBatch({
     }
 
     const matchedInvs = incomingInvs.filter((inv: any) => {
-      if (subItemId && inv.sub_item_id !== subItemId) return false;
+      if ((subItemId || null) !== (inv.sub_item_id || null)) return false;
       return datesOverlap(startDate, endDate, inv.start_date, inv.end_date);
     });
 

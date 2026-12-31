@@ -108,9 +108,14 @@ export function InboxModal({
     }
   }, []);
 
+  const mountedRef = useRef(true);
+  const fetchGenRef = useRef(0);
+
   useEffect(() => {
+    mountedRef.current = true;
     setMounted(true);
     return () => {
+      mountedRef.current = false;
       if (noticeTimerRef.current) {
         clearTimeout(noticeTimerRef.current);
       }
@@ -120,6 +125,7 @@ export function InboxModal({
   const fetchInboxData = useCallback(
     async (silent = false) => {
       if (!supabase || !session) return;
+      const reqGen = ++fetchGenRef.current;
       if (!silent) setLoading(true);
 
       const userId = session.user.id;
@@ -159,6 +165,8 @@ export function InboxModal({
 
         const enrichedTrips = (compsRes.data as RecordCompanion[]) || [];
 
+        if (!mountedRef.current || reqGen !== fetchGenRef.current) return;
+
         setFollowRequests(enrichedRequests);
         setTripInvitations(enrichedTrips);
         setHasLoadedOnce(true);
@@ -170,7 +178,9 @@ export function InboxModal({
       } catch (err) {
         console.warn("Error fetching inbox data:", err);
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && mountedRef.current && reqGen === fetchGenRef.current) {
+          setLoading(false);
+        }
       }
     },
     [session]

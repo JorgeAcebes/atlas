@@ -78,8 +78,12 @@ export function closeSingleHashModal(stateFlag: string, fallbackHash = ""): bool
     return true;
   }
 
+  const nextState =
+    state && typeof state === "object"
+      ? { ...state, [stateFlag]: false }
+      : null;
   window.history.replaceState(
-    null,
+    nextState,
     "",
     `${window.location.pathname}${window.location.search}${fallbackHash}`
   );

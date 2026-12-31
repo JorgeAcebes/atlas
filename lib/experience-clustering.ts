@@ -63,7 +63,12 @@ export function getAdaptiveClusterRadiusPx(_zoom: number): number {
 export function clusterExperienceRecords<T extends ClusterableExperience>(
   records: T[],
   project: (lat: number, lng: number) => { x: number; y: number },
-  options: { zoom: number; radiusPx?: number; maxClusterZoom?: number }
+  options: {
+    zoom: number;
+    radiusPx?: number;
+    maxClusterZoom?: number;
+    keepCoLocatedAtMaxZoom?: boolean;
+  }
 ): ExperienceCluster<T>[] {
   if (!records || records.length === 0) return [];
 
@@ -71,6 +76,80 @@ export function clusterExperienceRecords<T extends ClusterableExperience>(
   const radiusPx = Math.max(1, options.radiusPx ?? getAdaptiveClusterRadiusPx(options.zoom));
 
   if (records.length === 1 || options.zoom >= maxClusterZoom) {
+    if (records.length > 1 && options.keepCoLocatedAtMaxZoom) {
+      const CO_LOCATED_DEG = 0.002;
+      const groups: Array<{
+        records: T[];
+        latSum: number;
+        lngSum: number;
+        minLat: number;
+        maxLat: number;
+        minLng: number;
+        maxLng: number;
+      }> = [];
+
+      for (const record of records) {
+        const target = groups.find(
+          (g) =>
+            Math.abs(g.latSum / g.records.length - record.lat) <= CO_LOCATED_DEG &&
+            Math.abs(g.lngSum / g.records.length - record.lng) <= CO_LOCATED_DEG
+        );
+        if (target) {
+          target.records.push(record);
+          target.latSum += record.lat;
+          target.lngSum += record.lng;
+          if (record.lat < target.minLat) target.minLat = record.lat;
+          if (record.lat > target.maxLat) target.maxLat = record.lat;
+          if (record.lng < target.minLng) target.minLng = record.lng;
+          if (record.lng > target.maxLng) target.maxLng = record.lng;
+        } else {
+          groups.push({
+            records: [record],
+            latSum: record.lat,
+            lngSum: record.lng,
+            minLat: record.lat,
+            maxLat: record.lat,
+            minLng: record.lng,
+            maxLng: record.lng,
+          });
+        }
+      }
+
+      return groups.map((g, idx) => {
+        const count = g.records.length;
+        if (count === 1) {
+          const r = g.records[0];
+          return {
+            id: `exp-${r.id || idx}`,
+            lat: r.lat,
+            lng: r.lng,
+            count: 1,
+            records: g.records,
+            bounds: [
+              [r.lat, r.lng],
+              [r.lat, r.lng],
+            ],
+          };
+        }
+        const idsSlice = g.records
+          .slice(0, 3)
+          .map((r, rIdx) => String(r.id || `${r.lat.toFixed(2)}_${r.lng.toFixed(2)}_${rIdx}`))
+          .sort()
+          .join("_");
+        return {
+          id: `cluster-${idsSlice}-${count}`,
+          lat: g.latSum / count,
+          lng: g.lngSum / count,
+          count,
+          records: g.records,
+          bounds: [
+            [g.minLat, g.minLng],
+            [g.maxLat, g.maxLng],
+          ],
+        };
+      });
+    }
+
     return records.map((r, idx) => ({
       id: `exp-${r.id || idx}`,
       lat: r.lat,

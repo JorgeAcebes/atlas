@@ -144,41 +144,76 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 1. Photos (/api/photos/view/* & optional R2 CDN): Cache-First + LRU bounded cache
+  // 1. Photos (/api/photos/view/* & optional R2 CDN): TTL-aware Cache-First / SWR + LRU bounded cache
   if (isPhotoUrl(url)) {
     event.respondWith(
       (async () => {
         try {
           const cache = await caches.open(PHOTOS_CACHE);
           const cached = await cache.match(req);
-          if (cached) return cached;
 
-          let response = await fetch(req);
-          if (
-            response &&
-            response.type !== "opaque" &&
-            !response.ok &&
-            response.status !== 404 &&
-            response.status !== 429 &&
-            response.status >= 500
-          ) {
+          const fetchAndUpdate = async () => {
+            let response = await fetch(req);
+            if (
+              response &&
+              response.type !== "opaque" &&
+              !response.ok &&
+              response.status !== 404 &&
+              response.status !== 429 &&
+              response.status >= 500
+            ) {
+              try {
+                const retryRes = await fetch(req);
+                if (retryRes && retryRes.ok) response = retryRes;
+              } catch {
+                /* keep original error response */
+              }
+            }
+
+            if (response && (response.status === 403 || response.status === 404 || response.status === 410)) {
+              await cache.delete(req).catch(() => {});
+              return response;
+            }
+
+            if (response && response.ok && response.status === 200 && !isPrivateOrNoStore(response)) {
+              event.waitUntil(
+                cache
+                  .put(req, response.clone())
+                  .then(() => trimCache(PHOTOS_CACHE, MAX_PHOTO_CACHE_ENTRIES))
+                  .catch(() => {})
+              );
+            }
+            return response;
+          };
+
+          if (cached) {
+            const cc = cached.headers.get("Cache-Control") || "";
+            const isImmutable = cc.includes("immutable");
+            if (isImmutable) return cached;
+
+            const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+            const swrMatch = cc.match(/stale-while-revalidate=(\d+)/i);
+            const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 300;
+            const swrSec = swrMatch ? Number(swrMatch[1]) : 600;
+            const dateHeader = cached.headers.get("Date");
+            const cachedMs = dateHeader ? Date.parse(dateHeader) : NaN;
+            const ageSec = Number.isFinite(cachedMs) ? (Date.now() - cachedMs) / 1000 : Infinity;
+
+            if (ageSec < maxAgeSec) {
+              return cached;
+            }
+            if (ageSec < maxAgeSec + swrSec) {
+              event.waitUntil(fetchAndUpdate().catch(() => {}));
+              return cached;
+            }
             try {
-              const retryRes = await fetch(req);
-              if (retryRes && retryRes.ok) response = retryRes;
+              return await fetchAndUpdate();
             } catch {
-              /* keep original error response */
+              return cached;
             }
           }
 
-          if (response && response.ok && response.status === 200 && !isPrivateOrNoStore(response)) {
-            event.waitUntil(
-              cache
-                .put(req, response.clone())
-                .then(() => trimCache(PHOTOS_CACHE, MAX_PHOTO_CACHE_ENTRIES))
-                .catch(() => {})
-            );
-          }
-          return response;
+          return await fetchAndUpdate();
         } catch {
           return new Response("", { status: 503, statusText: "Offline" });
         }
@@ -250,7 +285,25 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         } catch {
-          return cached || Response.error();
+          if (cached) return cached;
+          try {
+            const cache = await caches.open(TILES_CACHE);
+            const isRetryReq = url.searchParams.has("_r");
+            let fallbackKey = req;
+            if (isRetryReq) {
+              const cacheUrl = new URL(url.href);
+              cacheUrl.searchParams.delete("_r");
+              fallbackKey = new Request(cacheUrl.href, {
+                mode: req.mode,
+                credentials: req.credentials,
+              });
+            }
+            const fallback = await cache.match(fallbackKey);
+            if (fallback) return fallback;
+          } catch {
+            /* ignore fallback error */
+          }
+          return Response.error();
         }
       })()
     );
@@ -265,7 +318,12 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         const response = await fetch(req);
         if (response && response.ok) {
-          cache.put(req, response.clone());
+          event.waitUntil(
+            cache
+              .put(req, response.clone())
+              .then(() => trimCache(CACHE_NAME, 120))
+              .catch(() => {})
+          );
         }
         return response;
       })
@@ -279,8 +337,8 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const preloadResp = await event.preloadResponse;
-          if (preloadResp && preloadResp.ok) {
-            if (!isPrivateOrNoStore(preloadResp)) {
+          if (preloadResp) {
+            if (preloadResp.ok && !isPrivateOrNoStore(preloadResp)) {
               const cache = await caches.open(CACHE_NAME);
               event.waitUntil(cache.put(req, preloadResp.clone()).catch(() => {}));
             }

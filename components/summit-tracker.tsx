@@ -163,6 +163,7 @@ export function SummitTracker({
   const panelPushedRef = useRef(false);
   const panelOpenedFromStatsRef = useRef(false);
   const recordOpenedFromPanelRef = useRef(false);
+  const openRecordReqIdRef = useRef(0);
   const isClosingPanelRef = useRef(false);
   const initialPanelRestoredRef = useRef(false);
   const selectingFromRecordRef = useRef(false);
@@ -389,6 +390,7 @@ export function SummitTracker({
       setProfileOpen(false);
       setAuthOpen(false);
       setPanelIdToOpen(null);
+      setListFilter("all");
       panelPushedRef.current = false;
       recordOpenedFromPanelRef.current = false;
 
@@ -489,6 +491,7 @@ export function SummitTracker({
     ) {
       return;
     }
+    let cancelled = false;
     supabase
       .from("connections")
       .select("status")
@@ -496,8 +499,12 @@ export function SummitTracker({
       .eq("following_id", targetProfile.id)
       .maybeSingle()
       .then(({ data }) => {
+        if (cancelled) return;
         setTargetConnStatus(data ? (data.status as "pending" | "accepted") : null);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [targetProfile?.id, session?.user?.id]);
 
   async function handleFollowTarget() {
@@ -898,6 +905,8 @@ export function SummitTracker({
         return;
       }
 
+      openRecordReqIdRef.current += 1;
+      const reqId = openRecordReqIdRef.current;
       recordOpenedFromPanelRef.current = Boolean(selected && item && selected.id === item.id);
       const targetHash = item ? `#panel=${encodeURIComponent(item.id)}` : "#panel";
       if (window.location.hash !== targetHash) {
@@ -994,8 +1003,10 @@ export function SummitTracker({
             )
             .eq("trip_group_id", tripGrpId)
             .then(async ({ data }) => {
+              if (reqId !== openRecordReqIdRef.current) return;
               if (!data || data.length === 0) return;
               const followers = session?.user?.id ? await getMutualFollowers(session.user.id) : [];
+              if (reqId !== openRecordReqIdRef.current) return;
               const followersMap = new Map(followers.map((f) => [f.id, f]));
               const comps: CompanionProfile[] = [];
               const statuses: Record<string, any> = {};
@@ -1018,15 +1029,18 @@ export function SummitTracker({
                 }
               }
 
-              setRecordDraft((prev) => ({
-                ...prev,
-                selectedCompanions: comps,
-                companionStatuses: statuses,
-                originalTripDates: {
-                  start: data[0].original_start_date,
-                  end: data[0].original_end_date,
-                },
-              }));
+              setRecordDraft((prev) => {
+                if (reqId !== openRecordReqIdRef.current) return prev;
+                return {
+                  ...prev,
+                  selectedCompanions: comps,
+                  companionStatuses: statuses,
+                  originalTripDates: {
+                    start: data[0].original_start_date,
+                    end: data[0].original_end_date,
+                  },
+                };
+              });
             });
         }
       } else {
@@ -1160,11 +1174,13 @@ export function SummitTracker({
       setSelectingCategoryForNewExp(false);
       setExpSelectorOpen(false);
       setIsEditingExperiences(false);
+      setListFilter("all");
       setExperiencesMode(false);
       onToggleExperiences?.(false);
     } else {
       if (!canShowCountries) return;
       if (isPeaks) setCurrentMode("countries");
+      setListFilter("all");
       setExperiencesMode(true);
       onToggleExperiences?.(true);
     }

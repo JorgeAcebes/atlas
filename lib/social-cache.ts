@@ -125,6 +125,14 @@ export async function preloadSocialConnections(
           .eq("following_id", userId),
       ]);
 
+      if (followingConnsRes.error || followerConnsRes.error) {
+        console.warn(
+          "Error preloading social connections:",
+          followingConnsRes.error?.message || followerConnsRes.error?.message
+        );
+        return null;
+      }
+
       const followingConns = followingConnsRes.data || [];
       const followerConns = followerConnsRes.data || [];
 
@@ -145,11 +153,16 @@ export async function preloadSocialConnections(
       const profilesMap = new Map<string, SocialProfile>();
 
       if (allProfileIds.length > 0) {
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from("profiles")
           .select("id, username, avatar_url, is_public")
           .in("id", allProfileIds)
           .neq("is_test", true);
+
+        if (profilesError) {
+          console.warn("Error preloading social profiles:", profilesError.message);
+          return null;
+        }
 
         if (profiles) {
           for (const p of profiles) {
