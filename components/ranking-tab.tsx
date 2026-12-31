@@ -181,7 +181,7 @@ export function RankingTab({
       onSwitchMode: switchMode,
     });
 
-  const { entries, rankedEntries, loading, myEntry, myRank, cachedCount } = useRankingData({
+  const { entries, rankedEntries, loading, error, isOffline, retry, myEntry, myRank, cachedCount } = useRankingData({
     mode,
     scope,
     session,
@@ -428,6 +428,9 @@ export function RankingTab({
             scope={scope}
             session={session}
             loading={loading}
+            error={error}
+            isOffline={isOffline}
+            onRetry={retry}
             searchQuery={searchQuery}
             totalPossible={totalPossible}
             unit={unit}

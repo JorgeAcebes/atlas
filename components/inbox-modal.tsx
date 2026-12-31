@@ -16,6 +16,11 @@ import { countries } from "@/data/countries";
 import { predefinedCategories } from "@/data/experiences";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { X, Check, Inbox, Users, AlertCircle, Bell } from "lucide-react";
+import {
+  formatOfflineAwareError,
+  isNetworkError,
+  OFFLINE_INLINE_MESSAGE,
+} from "@/lib/offline-utils";
 
 export interface FollowRequest {
   id: string;
@@ -218,7 +223,11 @@ export function InboxModal({
       if (error) {
         // Rollback
         setFollowRequests((prev) => [req, ...prev]);
-        setNotice("No se pudo aceptar la solicitud.");
+        setNotice(
+          isNetworkError(error)
+            ? OFFLINE_INLINE_MESSAGE
+            : "No se pudo aceptar la solicitud."
+        );
       } else {
         const username = req.follower_profile?.username || "Usuario";
         showTemporaryNotice(`Has aceptado la solicitud de @${username}.`, 3000);
@@ -226,9 +235,9 @@ export function InboxModal({
         onFollowAccepted?.(req.follower_id);
         onPendingChanged?.();
       }
-    } catch {
+    } catch (err) {
       setFollowRequests((prev) => [req, ...prev]);
-      setNotice("Error al procesar la solicitud.");
+      setNotice(formatOfflineAwareError(err, "Error al procesar la solicitud."));
     } finally {
       setActionLoadingId(null);
       fetchInboxData(true);
@@ -251,16 +260,20 @@ export function InboxModal({
 
       if (error) {
         setFollowRequests((prev) => [req, ...prev]);
-        setNotice("No se pudo rechazar la solicitud.");
+        setNotice(
+          isNetworkError(error)
+            ? OFFLINE_INLINE_MESSAGE
+            : "No se pudo rechazar la solicitud."
+        );
       } else {
         showTemporaryNotice("Solicitud rechazada.", 2500);
         notifyPendingChanged();
         onFollowRejected?.(req.follower_id);
         onPendingChanged?.();
       }
-    } catch {
+    } catch (err) {
       setFollowRequests((prev) => [req, ...prev]);
-      setNotice("Error al procesar la solicitud.");
+      setNotice(formatOfflineAwareError(err, "Error al procesar la solicitud."));
     } finally {
       setActionLoadingId(null);
       fetchInboxData(true);
@@ -291,7 +304,7 @@ export function InboxModal({
       onPendingChanged?.();
     } else {
       setTripInvitations((prev) => [inv, ...prev]);
-      setNotice(res.error || "No se pudo aceptar la invitación.");
+      setNotice(formatOfflineAwareError(res.error, "No se pudo aceptar la invitación."));
     }
     fetchInboxData(true);
   };
@@ -314,7 +327,7 @@ export function InboxModal({
       onPendingChanged?.();
     } else {
       setTripInvitations((prev) => [inv, ...prev]);
-      setNotice(res.error || "No se pudo rechazar la invitación.");
+      setNotice(formatOfflineAwareError(res.error, "No se pudo rechazar la invitación."));
     }
     fetchInboxData(true);
   };

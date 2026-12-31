@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import { predefinedCategories } from "@/data/experiences";
 import { supabase } from "@/lib/supabase";
 import { deleteStoragePhotos } from "@/lib/photo-client";
+import { formatOfflineAwareError, isNetworkError, OFFLINE_INLINE_MESSAGE } from "@/lib/offline-utils";
 import type { ExperienceRecord, HiddenItem, SelectedItem, SummitPhoto } from "../types";
 
 interface UseCustomExperiencesOptions {
@@ -83,7 +84,11 @@ export function useCustomExperiences({
           if (!error && data) {
             setHiddenItems((prev) => [...prev, data as HiddenItem]);
           } else if (error) {
-            setNotice(`Error al ocultar: ${error.message}`);
+            setNotice(
+              isNetworkError(error)
+                ? OFFLINE_INLINE_MESSAGE
+                : `Error al ocultar: ${error.message}`
+            );
             return;
           }
         }
@@ -145,7 +150,7 @@ export function useCustomExperiences({
         })
         .select()
         .single();
-      if (error) setNotice(error.message);
+      if (error) setNotice(formatOfflineAwareError(error, error.message));
       else if (data) {
         setCustomCategories((prev) => [...prev, data]);
         setEditingCustomCategory(null);
@@ -160,7 +165,7 @@ export function useCustomExperiences({
         .eq("id", editingCustomCategory.id)
         .select()
         .single();
-      if (error) setNotice(error.message);
+      if (error) setNotice(formatOfflineAwareError(error, error.message));
       else if (data) {
         setCustomCategories((prev) => prev.map((c) => (c.id === data.id ? data : c)));
         setEditingCustomCategory(null);
@@ -196,7 +201,7 @@ export function useCustomExperiences({
     setSaving(true);
     const { error } = await supabase.from("hidden_items").delete().eq("id", id);
     if (error) {
-      setNotice(error.message);
+      setNotice(formatOfflineAwareError(error, error.message));
     } else {
       setHiddenItems((prev) => prev.filter((h) => h.id !== id));
       setNotice("Elemento restaurado.");
@@ -313,7 +318,11 @@ export function useCustomExperiences({
           setHiddenItems((prev) => prev.filter((h) => h.id !== item.id));
           setNotice("Elemento eliminado definitivamente.");
         } catch (e: any) {
-          setNotice("Error: " + e.message);
+          setNotice(
+            isNetworkError(e)
+              ? OFFLINE_INLINE_MESSAGE
+              : "Error: " + e.message
+          );
         }
         setSaving(false);
       },
@@ -362,7 +371,7 @@ export function useCustomExperiences({
         })
         .select()
         .single();
-      if (error) setNotice(error.message);
+      if (error) setNotice(formatOfflineAwareError(error, error.message));
       else if (data) {
         setCustomExperiences((prev) => [...prev, data]);
         setEditingCustomExp(null);
@@ -383,7 +392,7 @@ export function useCustomExperiences({
         .eq("id", editingCustomExp.id)
         .select()
         .single();
-      if (error) setNotice(error.message);
+      if (error) setNotice(formatOfflineAwareError(error, error.message));
       else if (data) {
         setCustomExperiences((prev) => prev.map((c) => (c.id === data.id ? data : c)));
         setEditingCustomExp(null);

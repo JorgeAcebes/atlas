@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { isNetworkError } from "@/lib/offline-utils";
+import { OfflineState } from "@/components/shared/offline-state";
 
 export default function ErrorBoundary({
   error,
@@ -14,6 +16,8 @@ export default function ErrorBoundary({
     // Registro para observabilidad/consola
     console.error("App boundary captured error:", error);
   }, [error]);
+
+  const offline = isNetworkError(error);
 
   return (
     <main
@@ -30,6 +34,13 @@ export default function ErrorBoundary({
         fontFamily: "var(--font-dm-sans), sans-serif",
       }}
     >
+      {offline ? (
+        <OfflineState
+          onRetry={() => reset()}
+          secondaryHref="/"
+          secondaryLabel="Volver al inicio"
+        />
+      ) : (
       <div
         style={{
           maxWidth: "440px",
@@ -126,6 +137,7 @@ export default function ErrorBoundary({
           </Link>
         </div>
       </div>
+      )}
     </main>
   );
 }

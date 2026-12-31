@@ -7,6 +7,7 @@ import { datesOverlap, syncMutualTripInvitationsBatch } from "@/lib/companions";
 import { formatDate, getLocalIsoDate } from "@/lib/date-utils";
 import { sortFilesByCaptureTime, sortPhotosByTime } from "@/lib/image-utils";
 import { deleteStoragePhotos, getPhotoDisplayUrl, uploadPhotoBlob } from "@/lib/photo-client";
+import { formatOfflineAwareError, isNetworkError, OFFLINE_INLINE_MESSAGE } from "@/lib/offline-utils";
 import { useUploadQueue, type QueuedPhotoItem } from "@/components/upload-queue-context";
 import {
   buildRecordShareUrl,
@@ -119,7 +120,7 @@ export function useRecordMutations({
             .match({ user_id: session.user.id, summit_id: targetId, is_wishlist: true });
           if (error) {
             setAscents(prevSnapshot);
-            setNotice(error.message);
+            setNotice(formatOfflineAwareError(error, error.message));
           }
         },
       });
@@ -158,7 +159,7 @@ export function useRecordMutations({
     );
     if (error) {
       setAscents(prevSnapshot);
-      setNotice(error.message);
+      setNotice(formatOfflineAwareError(error, error.message));
     }
   }
 
@@ -179,7 +180,7 @@ export function useRecordMutations({
     if (error) {
       setAscents(prevSnapshot);
       setShowWishlistNoteEditor(true);
-      setNotice(error.message);
+      setNotice(formatOfflineAwareError(error, error.message));
     }
   }
 
@@ -439,7 +440,7 @@ export function useRecordMutations({
     }
 
     if (dbError) {
-      setNotice(dbError.message);
+      setNotice(formatOfflineAwareError(dbError, dbError.message));
       setSaving(false);
       return { saved: false };
     }
@@ -863,7 +864,7 @@ export function useRecordMutations({
         }
 
         if (deleteError) {
-          setNotice(deleteError.message);
+          setNotice(formatOfflineAwareError(deleteError, deleteError.message));
           setSaving(false);
           return;
         }
@@ -1095,7 +1096,7 @@ export function useRecordMutations({
         prev.map((p) => (p.id === lightboxPhoto.id ? { ...p, caption: prevCaption } : p))
       );
       setLightboxPhoto((prev) => (prev ? { ...prev, caption: prevCaption } : null));
-      setNotice(`Error: ${error.message}`);
+      setNotice(isNetworkError(error) ? OFFLINE_INLINE_MESSAGE : `Error: ${error.message}`);
     }
   }
 
@@ -1117,7 +1118,7 @@ export function useRecordMutations({
           .delete()
           .eq("id", photo.id);
         if (dbError) {
-          setNotice(dbError.message);
+          setNotice(formatOfflineAwareError(dbError, dbError.message));
           setSaving(false);
           return;
         }
@@ -1153,7 +1154,7 @@ export function useRecordMutations({
           .delete()
           .in("id", selectedPhotosForEdit);
         if (dbError) {
-          setNotice(dbError.message);
+          setNotice(formatOfflineAwareError(dbError, dbError.message));
           setSaving(false);
           return;
         }
@@ -1196,7 +1197,7 @@ export function useRecordMutations({
       .eq("user_id", session.user.id);
 
     if (error) {
-      setNotice(`Error: ${error.message}`);
+      setNotice(isNetworkError(error) ? OFFLINE_INLINE_MESSAGE : `Error: ${error.message}`);
     } else {
       setPhotos((prev) =>
         prev.map((p) =>
@@ -1298,7 +1299,7 @@ export function useRecordMutations({
         await deleteStoragePhotos({ paths: [uploadedStoragePath], session, supabase }).catch(() => {});
       }
       restorePrevPhoto();
-      setNotice(uploadErr.message || "Error al subir la imagen editada.");
+      setNotice(formatOfflineAwareError(uploadErr, "Error al subir la imagen editada."));
     } finally {
       URL.revokeObjectURL(tempUrl);
       setEditorPhoto(null);

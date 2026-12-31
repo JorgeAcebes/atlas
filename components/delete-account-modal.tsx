@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
 import { emitSignedOut, purgeLocalAtlasUserStorage } from "@/lib/events";
+import { formatOfflineAwareError } from "@/lib/offline-utils";
 
 interface DeleteAccountModalProps {
   isOpen: boolean;
@@ -123,7 +124,7 @@ export function DeleteAccountModal({
     } catch (err: any) {
       console.error("Error deleting account:", err);
       setErrorMessage(
-        err.message || "Ocurrió un error inesperado al eliminar tu cuenta."
+        formatOfflineAwareError(err, "Ocurrió un error inesperado al eliminar tu cuenta.")
       );
       setIsDeleting(false);
     }

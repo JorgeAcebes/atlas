@@ -6,6 +6,7 @@ import type { Session } from "@supabase/supabase-js";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import type { ModeFilter, RankedEntry, ScopeFilter } from "@/hooks/use-ranking-data";
 import { AtlasLoader } from "../shared/atlas-loader";
+import { OfflineState } from "../shared/offline-state";
 
 interface RankingTableProps {
   entries: RankedEntry[];
@@ -13,6 +14,9 @@ interface RankingTableProps {
   scope: ScopeFilter;
   session: Session | null;
   loading: boolean;
+  error?: string | null;
+  isOffline?: boolean;
+  onRetry?: () => void;
   searchQuery: string;
   totalPossible: number;
   unit: string;
@@ -24,6 +28,9 @@ export function RankingTable({
   scope,
   session,
   loading,
+  error,
+  isOffline = false,
+  onRetry,
   searchQuery,
   totalPossible,
   unit,
@@ -41,6 +48,21 @@ export function RankingTable({
           <div className="ranking-empty-msg">Inicia sesión para ver a quién sigues.</div>
         ) : loading ? (
           <AtlasLoader label="Cargando clasificación…" />
+        ) : entries.length === 0 && isOffline ? (
+          <OfflineState compact onRetry={onRetry} />
+        ) : entries.length === 0 && error ? (
+          <div className="ranking-empty-msg" role="alert">
+            <p style={{ margin: "0 0 12px" }}>{error}</p>
+            {onRetry && (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={onRetry}
+              >
+                Reintentar
+              </button>
+            )}
+          </div>
         ) : entries.length === 0 ? (
           <div className="ranking-empty-msg">
             {searchQuery

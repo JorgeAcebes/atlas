@@ -14,6 +14,8 @@ import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
 import { useAuth } from "./auth-context";
 import { FeedItemCard } from "./feed/feed-item-card";
 import { AtlasLoader } from "./shared/atlas-loader";
+import { OfflineState } from "./shared/offline-state";
+import { isNetworkError } from "@/lib/offline-utils";
 
 export { compareFeedRecords, areFeedItemsConnected };
 
@@ -518,83 +520,101 @@ export function FeedTab({
       {loading || (followingOnly && followingLoading && followingFeedItems === null) ? (
         <AtlasLoader label="Cargando novedades…" />
       ) : (followingOnly ? followingError && followingFeedItems === null : feedError && feedItems.length === 0) ? (
-        <div
-          role="alert"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            padding: "3rem 1.5rem",
-            gap: "0.9rem",
-          }}
-        >
-          <div
-            style={{
-              width: "72px",
-              height: "72px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(163, 79, 61, 0.1)",
-              borderRadius: "50%",
-              color: "var(--danger, #a34f3d)",
-            }}
-          >
-            <AlertCircle size={36} strokeWidth={2} aria-hidden="true" />
-          </div>
-          <h2
-            style={{
-              fontFamily: "var(--font-display, Georgia, serif)",
-              fontSize: "1.35rem",
-              fontWeight: 700,
-              margin: 0,
-              color: "var(--ink)",
-            }}
-          >
-            No hemos podido cargar la actividad
-          </h2>
-          <p
-            style={{
-              fontSize: "0.9rem",
-              lineHeight: 1.5,
-              margin: 0,
-              maxWidth: "340px",
-              color: "var(--muted)",
-            }}
-          >
-            Comprueba tu conexión e inténtalo de nuevo. Tus registros siguen guardados.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (followingOnly) {
-                globalFollowingFeedLastFetched = 0;
-                setFollowingError(null);
-                setFollowingLoading(true);
-              } else {
-                globalFeedLastFetched = 0;
-                setFeedError(null);
-                setLoading(true);
-              }
-              setRetryNonce((n) => n + 1);
-            }}
-            style={{
-              marginTop: "0.25rem",
-              background: "var(--pine)",
-              color: experiencesMode ? "#11111b" : "#ffffff",
-              border: "none",
-              borderRadius: "var(--radius, 3px)",
-              padding: "9px 20px",
-              fontSize: "0.875rem",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Reintentar
-          </button>
-        </div>
+        (() => {
+          const activeError = followingOnly ? followingError : feedError;
+          const handleRetry = () => {
+            if (followingOnly) {
+              globalFollowingFeedLastFetched = 0;
+              setFollowingError(null);
+              setFollowingLoading(true);
+            } else {
+              globalFeedLastFetched = 0;
+              setFeedError(null);
+              setLoading(true);
+            }
+            setRetryNonce((n) => n + 1);
+          };
+
+          if (isNetworkError(activeError)) {
+            return (
+              <OfflineState
+                compact
+                experiencesMode={experiencesMode}
+                description="Sin conexión no podemos desplegar las novedades. Tus registros siguen guardados."
+                onRetry={handleRetry}
+              />
+            );
+          }
+
+          return (
+            <div
+              role="alert"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+                padding: "3rem 1.5rem",
+                gap: "0.9rem",
+              }}
+            >
+              <div
+                style={{
+                  width: "72px",
+                  height: "72px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "rgba(163, 79, 61, 0.1)",
+                  borderRadius: "50%",
+                  color: "var(--danger, #a34f3d)",
+                }}
+              >
+                <AlertCircle size={36} strokeWidth={2} aria-hidden="true" />
+              </div>
+              <h2
+                style={{
+                  fontFamily: "var(--font-display, Georgia, serif)",
+                  fontSize: "1.35rem",
+                  fontWeight: 700,
+                  margin: 0,
+                  color: "var(--ink)",
+                }}
+              >
+                No hemos podido cargar la actividad
+              </h2>
+              <p
+                style={{
+                  fontSize: "0.9rem",
+                  lineHeight: 1.5,
+                  margin: 0,
+                  maxWidth: "340px",
+                  color: "var(--muted)",
+                }}
+              >
+                Comprueba tu conexión e inténtalo de nuevo. Tus registros siguen guardados.
+              </p>
+              <button
+                type="button"
+                onClick={handleRetry}
+                style={{
+                  marginTop: "0.25rem",
+                  background: "var(--pine)",
+                  color: experiencesMode ? "#11111b" : "#ffffff",
+                  border: "none",
+                  borderRadius: "var(--radius, 3px)",
+                  padding: "9px 20px",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Reintentar
+              </button>
+            </div>
+          );
+        })()
       ) : visibleFeedItems.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
           {searchQuery.trim() ? (

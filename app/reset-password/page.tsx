@@ -4,6 +4,11 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
+import {
+  formatOfflineAwareError,
+  isNetworkError,
+  OFFLINE_INLINE_MESSAGE,
+} from "@/lib/offline-utils";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -66,8 +71,10 @@ export default function ResetPasswordPage() {
                 ? "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
                 : null,
             }))
-            .catch(() => ({
-              errorMessage: "No se pudo verificar el enlace de recuperación.",
+            .catch((err) => ({
+              errorMessage: isNetworkError(err)
+                ? OFFLINE_INLINE_MESSAGE
+                : "No se pudo verificar el enlace de recuperación.",
             })),
         };
       }
@@ -89,8 +96,10 @@ export default function ResetPasswordPage() {
                 ? "El enlace de recuperación es inválido o ha caducado. Por favor, solicita uno nuevo."
                 : null,
             }))
-            .catch(() => ({
-              errorMessage: "No se pudo verificar el enlace de recuperación.",
+            .catch((err) => ({
+              errorMessage: isNetworkError(err)
+                ? OFFLINE_INLINE_MESSAGE
+                : "No se pudo verificar el enlace de recuperación.",
             })),
         };
       }
@@ -131,7 +140,7 @@ export default function ResetPasswordPage() {
       });
 
       if (error) {
-        setSubmitError(error.message);
+        setSubmitError(formatOfflineAwareError(error, error.message));
       } else {
         setMessage("Contraseña actualizada correctamente. Redirigiendo...");
         redirectTimerRef.current = setTimeout(() => {
@@ -139,7 +148,7 @@ export default function ResetPasswordPage() {
         }, 2000);
       }
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : String(err));
+      setSubmitError(formatOfflineAwareError(err, "No se pudo actualizar la contraseña."));
     } finally {
       setBusy(false);
     }

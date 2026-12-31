@@ -6,6 +6,11 @@ import type { Session } from "@supabase/supabase-js";
 import { compressImage } from "@/lib/image-utils";
 import { uploadPhotoBlob, deleteStoragePhotos, getPhotoDisplayUrl } from "@/lib/photo-client";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import {
+  formatOfflineAwareError,
+  isNetworkError,
+  OFFLINE_INLINE_MESSAGE,
+} from "@/lib/offline-utils";
 import { useAuth } from "./auth-context";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { DeleteAccountModal } from "./delete-account-modal";
@@ -91,7 +96,11 @@ export function ProfileSettings({
       if (cancelled) return;
       if (error) {
         if (!hasInitialProfileRef.current) {
-          setError("No se pudieron cargar tus datos de perfil.");
+          setError(
+            isNetworkError(error)
+              ? OFFLINE_INLINE_MESSAGE
+              : "No se pudieron cargar tus datos de perfil."
+          );
         }
       } else if (data) {
         setProfile(data);
@@ -223,7 +232,7 @@ export function ProfileSettings({
 
           avatarUrl = newAvatarUrl;
         } catch (uploadErr: any) {
-          setError(uploadErr.message || "Error al subir la foto de perfil.");
+          setError(formatOfflineAwareError(uploadErr, "Error al subir la foto de perfil."));
           return;
         }
       }
@@ -250,9 +259,11 @@ export function ProfileSettings({
           );
         }
         setError(
-          error.message.includes("unique")
-            ? "Ese nombre de usuario ya está en uso."
-            : error.message
+          isNetworkError(error)
+            ? OFFLINE_INLINE_MESSAGE
+            : error.message.includes("unique")
+              ? "Ese nombre de usuario ya está en uso."
+              : error.message
         );
       } else {
         if (oldAvatarToDelete) {
@@ -272,7 +283,7 @@ export function ProfileSettings({
       if (uploadedAvatarPath && supabase && session) {
         deleteStoragePhotos({ paths: [uploadedAvatarPath], session, supabase }).catch(() => {});
       }
-      setError(err?.message || "No se pudo guardar el perfil.");
+      setError(formatOfflineAwareError(err, "No se pudo guardar el perfil."));
     } finally {
       setSaving(false);
     }

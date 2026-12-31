@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, MapPin } from 'lucide-react';
+import { isBrowserOffline, isNetworkError, OFFLINE_INLINE_MESSAGE } from '@/lib/offline-utils';
 
 export type SearchResult = {
   place_id: number;
@@ -82,7 +83,11 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
         if (controller.signal.aborted) return;
         pendingEnterSelectRef.current = false;
         setResults([]);
-        setSearchError("No se pudo buscar la ubicación. Inténtalo de nuevo.");
+        setSearchError(
+          isBrowserOffline()
+            ? OFFLINE_INLINE_MESSAGE
+            : "No se pudo buscar la ubicación. Inténtalo de nuevo."
+        );
         setIsOpen(true);
         return;
       }
@@ -109,7 +114,11 @@ export function LocationSearch({ value, onChange, onSelect, placeholder = "Busca
       console.error("Error searching location:", err);
       pendingEnterSelectRef.current = false;
       setResults([]);
-      setSearchError("No se pudo buscar la ubicación. Inténtalo de nuevo.");
+      setSearchError(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : "No se pudo buscar la ubicación. Inténtalo de nuevo."
+      );
       setIsOpen(true);
     } finally {
       if (abortControllerRef.current === controller) {

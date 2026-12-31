@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth-context";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { supabase } from "@/lib/supabase";
+import { isNetworkError, OFFLINE_INLINE_MESSAGE } from "@/lib/offline-utils";
 
 interface ApiKeyItem {
   id: string;
@@ -80,8 +81,12 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
       } else {
         setKeys(Array.isArray(data?.keys) ? data.keys : []);
       }
-    } catch {
-      setKeysError("Error de red al consultar tus API Keys.");
+    } catch (err) {
+      setKeysError(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : "Error de red al consultar tus API Keys."
+      );
     } finally {
       setKeysLoading(false);
     }
@@ -174,8 +179,12 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
         setNewKeyName("");
         await loadKeys();
       }
-    } catch {
-      setKeysError("Error de red al crear la API Key.");
+    } catch (err) {
+      setKeysError(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : "Error de red al crear la API Key."
+      );
     } finally {
       setCreating(false);
     }
@@ -197,8 +206,12 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
       } else {
         await loadKeys();
       }
-    } catch {
-      setKeysError("Error de red al revocar la API Key.");
+    } catch (err) {
+      setKeysError(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : "Error de red al revocar la API Key."
+      );
     } finally {
       setRevokingId(null);
     }

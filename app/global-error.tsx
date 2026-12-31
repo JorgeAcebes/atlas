@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import {
+  isNetworkError,
+  OFFLINE_DESCRIPTION,
+  OFFLINE_TITLE,
+} from "@/lib/offline-utils";
 
 export default function GlobalError({
   error,
@@ -9,9 +14,22 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const offline = isNetworkError(error);
+
   useEffect(() => {
     console.error("Global error boundary captured error:", error);
   }, [error]);
+
+  useEffect(() => {
+    if (!offline || typeof window === "undefined") return;
+    const handleOnline = () => {
+      reset();
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [offline, reset]);
 
   return (
     <html lang="es">
@@ -41,34 +59,101 @@ export default function GlobalError({
             gap: "1.25rem",
           }}
         >
-          <div
-            style={{
-              width: "72px",
-              height: "72px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(163, 79, 61, 0.1)",
-              borderRadius: "50%",
-              color: "#a34f3d",
-            }}
-          >
-            <svg
-              width="36"
-              height="36"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          {offline ? (
+            <div aria-hidden="true" style={{ display: "flex", justifyContent: "center" }}>
+              <svg viewBox="0 0 140 120" width="164" height="140" fill="none">
+                <g className="origami-wrap">
+                  <polygon
+                    points="22,42 54,32 54,88 22,98"
+                    fill="#efe9d8"
+                    stroke="#245f52"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points="54,32 86,42 86,98 54,88"
+                    fill="#faf8f1"
+                    stroke="#245f52"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points="86,42 118,32 118,88 86,98"
+                    fill="#efe9d8"
+                    stroke="#245f52"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M32 82 Q 46 58, 60 66 T 82 56 T 101 62"
+                    stroke="#245f52"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  <circle cx="32" cy="82" r="3" fill="#8ca89c" />
+                  <g>
+                    <line
+                      x1="97"
+                      y1="57"
+                      x2="107"
+                      y2="67"
+                      stroke="#a34f3d"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1="107"
+                      y1="57"
+                      x2="97"
+                      y2="67"
+                      stroke="#a34f3d"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                </g>
+                <g>
+                  <path
+                    d="M102 49c0 0-8-8.5-8-14a8 8 0 1 1 16 0c0 5.5-8 14-8 14Z"
+                    fill="#a34f3d"
+                    stroke="#faf8f1"
+                    strokeWidth="1.5"
+                  />
+                  <circle cx="102" cy="35" r="2.8" fill="#faf8f1" />
+                </g>
+              </svg>
+            </div>
+          ) : (
+            <div
+              style={{
+                width: "72px",
+                height: "72px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "rgba(163, 79, 61, 0.1)",
+                borderRadius: "50%",
+                color: "#a34f3d",
+              }}
             >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="8" x2="12" y2="12" />
-              <line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
-          </div>
+              <svg
+                width="36"
+                height="36"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+          )}
 
           <h1
             style={{
@@ -80,7 +165,7 @@ export default function GlobalError({
               color: "#18342d",
             }}
           >
-            Ha ocurrido un contratiempo
+            {offline ? OFFLINE_TITLE : "Ha ocurrido un contratiempo"}
           </h1>
 
           <p
@@ -91,8 +176,9 @@ export default function GlobalError({
               margin: 0,
             }}
           >
-            Se ha producido un error inesperado al cargar la aplicación. Puedes
-            reintentar o volver al inicio.
+            {offline
+              ? OFFLINE_DESCRIPTION
+              : "Se ha producido un error inesperado al cargar la aplicación. Puedes reintentar o volver al inicio."}
           </p>
 
           <div

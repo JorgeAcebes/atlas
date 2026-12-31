@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { preloadImages } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
+import { isNetworkError, OFFLINE_INLINE_MESSAGE } from "@/lib/offline-utils";
 
 export type RankingEntry = {
   user_id: string;
@@ -23,7 +24,10 @@ export type ModeFilter = "countries" | "peaks";
 
 const globalRankingCache: Record<string, RankingEntry[]> = {};
 const globalRankingLastFetched: Record<string, number> = {};
-const inFlightRankingRequests: Record<string, Promise<RankingEntry[] | null> | undefined> = {};
+const inFlightRankingRequests: Record<
+  string,
+  Promise<{ data: RankingEntry[] | null; error?: unknown }> | undefined
+> = {};
 const cachedRankingCount: Record<ModeFilter, number | null> = {
   countries: null,
   peaks: null,
@@ -52,8 +56,8 @@ async function fetchRankingDedup(
   mode: ModeFilter,
   scope: ScopeFilter,
   userId?: string | null
-): Promise<RankingEntry[] | null> {
-  if (!supabase) return null;
+): Promise<{ data: RankingEntry[] | null; error?: unknown }> {
+  if (!supabase) return { data: null };
   const cacheKey = `${mode}-${scope}-${userId || "anon"}`;
   const sharedAllKey = scope === "all" ? `${mode}-all-anon` : cacheKey;
   const requestKey = scope === "all" ? sharedAllKey : cacheKey;
@@ -61,14 +65,14 @@ async function fetchRankingDedup(
   const existing = inFlightRankingRequests[requestKey];
   if (existing) {
     const sharedResult = await existing;
-    if (sharedResult) {
-      globalRankingCache[cacheKey] = sharedResult;
+    if (sharedResult.data) {
+      globalRankingCache[cacheKey] = sharedResult.data;
       globalRankingLastFetched[cacheKey] = Date.now();
     }
     return sharedResult;
   }
 
-  const promise = (async (): Promise<RankingEntry[] | null> => {
+  const promise = (async (): Promise<{ data: RankingEntry[] | null; error?: unknown }> => {
     try {
       const { data, error } = await supabase.rpc("get_user_ranking", {
         p_summit_ids: null,
@@ -76,7 +80,8 @@ async function fetchRankingDedup(
         p_follower: userId || null,
         p_mode: mode,
       });
-      if (error || !data) return null;
+      if (error) return { data: null, error };
+      if (!data) return { data: null };
       // Strictly count participants with > 0 registered records (excludes is_test inside SQL RPC)
       const result = ((data as RankingEntry[]) || []).filter((e) => e.ascents_count > 0);
       const fetchedAt = Date.now();
@@ -95,9 +100,9 @@ async function fetchRankingDedup(
       if (avatarUrls.length > 0) {
         preloadImages(avatarUrls, { maxConcurrent: 3, maxCount: 20 });
       }
-      return result;
-    } catch {
-      return null;
+      return { data: result };
+    } catch (err) {
+      return { data: null, error: err };
     } finally {
       delete inFlightRankingRequests[requestKey];
     }
@@ -153,6 +158,20 @@ export function useRankingData({
     const sharedAllKey = scope === "all" ? `${mode}-all-anon` : cacheKey;
     return !(globalRankingCache[cacheKey] || globalRankingCache[sharedAllKey]);
   });
+  const [error, setError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
+
+  const retry = useCallback(() => {
+    const userId = session?.user?.id || null;
+    const cacheKey = `${mode}-${scope}-${userId || "anon"}`;
+    const sharedAllKey = scope === "all" ? `${mode}-all-anon` : cacheKey;
+    delete globalRankingLastFetched[cacheKey];
+    delete globalRankingLastFetched[sharedAllKey];
+    setError(null);
+    setIsOffline(false);
+    setRetryNonce((n) => n + 1);
+  }, [mode, scope, session?.user?.id]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -206,14 +225,40 @@ export function useRankingData({
       try {
         const result = await fetchRankingDedup(mode, scope, userId);
         if (ignore) return;
-        if (result) {
-          setEntries(result);
+        if (result.data) {
+          setEntries(result.data);
+          setError(null);
+          setIsOffline(false);
+        } else if (result.error) {
+          if (!globalRankingCache[cacheKey]) {
+            const offlineErr = isNetworkError(result.error);
+            setEntries([]);
+            setIsOffline(offlineErr);
+            setError(
+              offlineErr
+                ? OFFLINE_INLINE_MESSAGE
+                : "No hemos podido cargar el ranking."
+            );
+          }
         } else if (!globalRankingCache[cacheKey]) {
           setEntries([]);
+          setError(null);
+          setIsOffline(false);
         }
         prefetchOtherMode();
       } catch (err) {
-        if (!ignore) console.error(err);
+        if (!ignore) {
+          console.error(err);
+          if (!globalRankingCache[cacheKey]) {
+            const offlineErr = isNetworkError(err);
+            setIsOffline(offlineErr);
+            setError(
+              offlineErr
+                ? OFFLINE_INLINE_MESSAGE
+                : "No hemos podido cargar el ranking."
+            );
+          }
+        }
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -231,7 +276,7 @@ export function useRankingData({
       ignore = true;
       if (timer) clearTimeout(timer);
     };
-  }, [mode, scope, session?.user?.id, enablePeaks, enableCountries, isActive]);
+  }, [mode, scope, session?.user?.id, enablePeaks, enableCountries, isActive, retryNonce]);
 
   const rankedEntries: RankedEntry[] = useMemo(() => {
     let currentRank = 1;
@@ -260,6 +305,9 @@ export function useRankingData({
     entries,
     rankedEntries,
     loading,
+    error,
+    isOffline,
+    retry,
     myEntry,
     myRank,
     cachedCount: cachedRankingCount[mode],

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
+import { isBrowserOffline, OFFLINE_TITLE } from "@/lib/offline-utils";
 import {
   getCachedLightboxUrl,
   isImagePreloaded,
@@ -107,7 +108,16 @@ const LightboxSlide = React.memo(function LightboxSlide({
           padding: "24px",
         }}
       >
-        <span style={{ fontSize: "14px" }}>No se pudo cargar la imagen</span>
+        {isBrowserOffline() ? (
+          <>
+            <span style={{ fontSize: "15px", fontWeight: 600 }}>{OFFLINE_TITLE}</span>
+            <span style={{ fontSize: "13px", opacity: 0.78 }}>
+              Comprueba tu conexión e inténtalo de nuevo
+            </span>
+          </>
+        ) : (
+          <span style={{ fontSize: "14px" }}>No se pudo cargar la imagen</span>
+        )}
         <button
           type="button"
           onClick={(e) => {

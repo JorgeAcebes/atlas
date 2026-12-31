@@ -7,6 +7,7 @@ import { precompressPhotoFile } from "@/lib/image-utils";
 import { seedPhotoServiceWorkerCache } from "@/lib/image-preloader";
 import { getPhotoDisplayUrl, uploadPhotoBlobsBatch } from "@/lib/photo-client";
 import { SIGNED_OUT_EVENT } from "@/lib/events";
+import { formatOfflineAwareError } from "@/lib/offline-utils";
 import type { SummitPhoto } from "@/components/tracker/types";
 
 export interface QueuedPhotoItem {
@@ -318,7 +319,7 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
               ? {
                   ...j,
                   status: "error",
-                  errorMessage: err?.message || "Error al subir las fotos.",
+                  errorMessage: formatOfflineAwareError(err, "Error al subir las fotos."),
                 }
               : j
           )

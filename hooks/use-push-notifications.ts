@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/components/auth-context";
+import { formatOfflineAwareError } from "@/lib/offline-utils";
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
 
@@ -169,7 +170,7 @@ export function usePushNotifications() {
       if (subscriptionToRollback) {
         await subscriptionToRollback.unsubscribe().catch(() => {});
       }
-      setError(err?.message || "No se pudieron activar las notificaciones.");
+      setError(formatOfflineAwareError(err, "No se pudieron activar las notificaciones."));
       return false;
     } finally {
       setBusy(false);
@@ -216,7 +217,7 @@ export function usePushNotifications() {
       setSubscribed(false);
       return true;
     } catch (err: any) {
-      setError(err?.message || "No se pudieron desactivar las notificaciones.");
+      setError(formatOfflineAwareError(err, "No se pudieron desactivar las notificaciones."));
       return false;
     } finally {
       setBusy(false);

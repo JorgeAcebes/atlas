@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { isPeaksUnlocked } from "@/lib/modality-utils";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import { isNetworkError, OFFLINE_INLINE_MESSAGE } from "@/lib/offline-utils";
 
 function IconClose() {
   return (
@@ -85,10 +86,8 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
       }
 
       const errCode = error?.code || "";
-      if (errText.toLowerCase().includes("failed to fetch")) {
-        setMessage(
-          "Error de conexión con Supabase. Comprueba tu conexión a internet o si tienes un bloqueador de anuncios activo."
-        );
+      if (isNetworkError(error)) {
+        setMessage(OFFLINE_INLINE_MESSAGE);
       } else if (errText.toLowerCase().includes("rate limit") || errCode === "over_email_send_rate_limit") {
         setMessage("Límite de correos alcanzado en Supabase. Espera unos minutos antes de volver a intentarlo.");
       } else if (errText.toLowerCase().includes("invalid login credentials")) {
@@ -186,8 +185,7 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
       }
     } catch (err: unknown) {
       setBusy(false);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      setMessage(errMsg);
+      handleError(err);
     }
   }
 
@@ -196,14 +194,25 @@ export function AuthDialog({ onClose, initialTab = "register" }: { onClose: () =
     if (!supabase) return;
     setResetBusy(true);
     setResetMessage("");
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined,
-    });
-    setResetBusy(false);
-    if (error) {
-      setResetMessage(error.message);
-    } else {
-      setResetMessage("Te hemos enviado un correo con las instrucciones para restablecer tu contraseña.");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined,
+      });
+      setResetBusy(false);
+      if (error) {
+        setResetMessage(isNetworkError(error) ? OFFLINE_INLINE_MESSAGE : error.message);
+      } else {
+        setResetMessage("Te hemos enviado un correo con las instrucciones para restablecer tu contraseña.");
+      }
+    } catch (err: unknown) {
+      setResetBusy(false);
+      setResetMessage(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : err instanceof Error
+            ? err.message
+            : "No se pudo enviar el correo de recuperación."
+      );
     }
   }
 
