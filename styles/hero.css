@@ -59,7 +59,7 @@
   position: absolute;
   right: -22px;
   top: -55px;
-  font-family: Georgia, serif;
+  font-family: var(--font-serif);
   font-size: 185px;
   color: #cfdccf;
   line-height: 1;

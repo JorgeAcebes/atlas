@@ -5,42 +5,14 @@ import { Providers } from "@/components/providers";
 import { AppTabsShell } from "@/components/app-tabs-shell";
 import { ModalFocusTrap } from "@/components/shared/modal-focus-trap";
 
-const dmSans = localFont({
-  src: "./fonts/dm-sans-latin.woff2",
-  weight: "400 700",
-  style: "normal",
-  variable: "--font-dm-sans",
+const googleSans = localFont({
+  src: [
+    { path: "./fonts/google-sans-latin.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/google-sans-italic-latin.woff2", weight: "400 700", style: "italic" },
+  ],
+  variable: "--font-google-sans",
   display: "swap",
   adjustFontFallback: "Arial",
-});
-
-const dmMono = localFont({
-  src: [
-    { path: "./fonts/dm-mono-400-latin.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/dm-mono-500-latin.woff2", weight: "500", style: "normal" },
-  ],
-  variable: "--font-dm-mono",
-  display: "swap",
-  adjustFontFallback: false,
-});
-
-const fraunces = localFont({
-  src: "./fonts/fraunces-latin.woff2",
-  weight: "600 700",
-  style: "normal",
-  variable: "--font-fraunces",
-  display: "swap",
-  adjustFontFallback: "Times New Roman",
-});
-
-const playfair = localFont({
-  src: [
-    { path: "./fonts/playfair-display-latin.woff2", weight: "600 700", style: "normal" },
-    { path: "./fonts/playfair-display-italic-latin.woff2", weight: "600 700", style: "italic" },
-  ],
-  variable: "--font-playfair",
-  display: "swap",
-  adjustFontFallback: "Times New Roman",
 });
 
 export const metadata: Metadata = {
@@ -159,7 +131,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html
       lang="es"
-      className={`${dmSans.variable} ${dmMono.variable} ${fraunces.variable} ${playfair.variable}`}
+      className={googleSans.variable}
       suppressHydrationWarning
     >
       <head>

@@ -37,6 +37,13 @@ select {
   font: inherit;
 }
 
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
 /* ── Text Selection & Interaction Rules ── */
 /* Inputs and user-generated text are explicitly selectable */
 input,
@@ -494,7 +501,7 @@ main.mode-experiences {
 }
 
 .atlas-loader-label--mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.8125rem;
   letter-spacing: 0.03em;
 }

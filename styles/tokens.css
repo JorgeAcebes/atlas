@@ -2,10 +2,14 @@
 
 /* ── Tokens ─────────────────────────────── */
 :root {
-  --font-sans: var(--font-dm-sans, "DM Sans"), -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: var(--font-dm-mono, "DM Mono"), monospace;
-  --font-serif: var(--font-fraunces, "Fraunces"), Georgia, serif;
-  --font-display: var(--font-playfair, "Playfair Display"), Georgia, serif;
+  --font-sans: var(--font-google-sans, "Google Sans"), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-google-sans, "Google Sans"), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: var(--font-google-sans, "Google Sans"), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: var(--font-google-sans, "Google Sans"), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-dm-sans: var(--font-google-sans, "Google Sans");
+  --font-dm-mono: var(--font-google-sans, "Google Sans");
+  --font-fraunces: var(--font-google-sans, "Google Sans");
+  --font-playfair: var(--font-google-sans, "Google Sans");
   --ink: #18342d;
   --pine: #245f52;
   --sage: #5c9b7d;
