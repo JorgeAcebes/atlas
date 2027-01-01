@@ -7,11 +7,13 @@ import { useRouter } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
 import { Share2 } from "lucide-react";
 import { formatDateSafe, formatRecordDateRange } from "@/lib/date-utils";
-import { isImagePreloaded } from "@/lib/image-preloader";
+import { isImagePreloaded, markImageDecoded, preloadLightboxPhoto } from "@/lib/image-preloader";
 import { sortPhotosByTime } from "@/lib/image-utils";
+import { getFeedPhotoWidth, isDataSaverEnabled } from "@/lib/network-quality";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { countriesById, peaksById } from "@/lib/progress-utils";
 import { lockScroll, unlockScroll } from "@/lib/scroll-lock";
+import { useNetworkQuality } from "@/hooks/use-network-quality";
 import {
   buildRecordShareUrl,
   executeShare,
@@ -32,6 +34,8 @@ function ProgressiveFeedImg({
   fetchPriority,
   style,
   onClick,
+  onMouseEnter,
+  onTouchStart,
   children,
 }: {
   src: string;
@@ -43,6 +47,8 @@ function ProgressiveFeedImg({
   fetchPriority?: "high" | "low" | "auto";
   style?: React.CSSProperties;
   onClick?: () => void;
+  onMouseEnter?: () => void;
+  onTouchStart?: () => void;
   children?: React.ReactNode;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -51,6 +57,9 @@ function ProgressiveFeedImg({
   useIsomorphicLayoutEffect(() => {
     const img = imgRef.current;
     if (isImagePreloaded(src) || (img && img.complete && img.naturalWidth > 0)) {
+      if (img && img.complete && img.naturalWidth > 0) {
+        markImageDecoded(src);
+      }
       setLoaded(true);
     } else {
       setLoaded(false);
@@ -62,7 +71,12 @@ function ProgressiveFeedImg({
     : ["photo-shimmer", containerClassName].filter(Boolean).join(" ");
 
   return (
-    <div className={wrapperClass} style={containerStyle}>
+    <div
+      className={wrapperClass}
+      style={containerStyle}
+      onMouseEnter={onMouseEnter}
+      onTouchStart={onTouchStart}
+    >
       <img
         ref={imgRef}
         src={src}
@@ -72,7 +86,10 @@ function ProgressiveFeedImg({
         decoding="async"
         {...(fetchPriority ? { fetchPriority } : {})}
         onClick={onClick}
-        onLoad={() => setLoaded(true)}
+        onLoad={() => {
+          markImageDecoded(src);
+          setLoaded(true);
+        }}
         onError={() => setLoaded(true)}
         style={{
           ...style,
@@ -144,6 +161,30 @@ function FeedItemCardInner({
 
   const hasPhotos = photos.length > 0;
   const isLightboxOpen = lightboxIndex !== null;
+  const networkQuality = useNetworkQuality();
+  const feedPhotoWidth = getFeedPhotoWidth(photos.length, networkQuality);
+  const getFeedPhotoSrc = (photo: any) => {
+    const fullUrl = photo.public_url;
+    if (fullUrl && isImagePreloaded(fullUrl)) {
+      return fullUrl;
+    }
+    if (feedPhotoWidth === 400) {
+      const url800 = getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 800 });
+      if (url800 && isImagePreloaded(url800)) {
+        return url800;
+      }
+    }
+    return getPhotoDisplayUrl(
+      photo.public_url,
+      photo.storage_path,
+      feedPhotoWidth ? { width: feedPhotoWidth } : undefined
+    );
+  };
+  const warmLightboxPhoto = (photo: any) => {
+    if (feedPhotoWidth !== undefined && !isDataSaverEnabled() && photo?.public_url) {
+      void preloadLightboxPhoto(photo.public_url);
+    }
+  };
 
   const isEager = index !== undefined && index < 5;
   const imgLoading = isEager ? ("eager" as const) : ("lazy" as const);
@@ -519,8 +560,10 @@ function FeedItemCardInner({
           >
             {photos.length === 1 ? (
               <ProgressiveFeedImg
-                src={getPhotoDisplayUrl(photos[0].public_url, photos[0].storage_path, { width: 800 })}
+                src={getFeedPhotoSrc(photos[0])}
                 onClick={() => openLightbox(0)}
+                onMouseEnter={() => warmLightboxPhoto(photos[0])}
+                onTouchStart={() => warmLightboxPhoto(photos[0])}
                 alt="Activity media"
                 className="feed-card-media"
                 loading={imgLoading}
@@ -547,8 +590,10 @@ function FeedItemCardInner({
                 }}
               >
                 <ProgressiveFeedImg
-                  src={getPhotoDisplayUrl(photos[0].public_url, photos[0].storage_path, { width: 400 })}
+                  src={getFeedPhotoSrc(photos[0])}
                   onClick={() => openLightbox(0)}
+                  onMouseEnter={() => warmLightboxPhoto(photos[0])}
+                  onTouchStart={() => warmLightboxPhoto(photos[0])}
                   alt=""
                   loading={imgLoading}
                   fetchPriority={imgPriority}
@@ -566,8 +611,10 @@ function FeedItemCardInner({
                   style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
                 />
                 <ProgressiveFeedImg
-                  src={getPhotoDisplayUrl(photos[1].public_url, photos[1].storage_path, { width: 400 })}
+                  src={getFeedPhotoSrc(photos[1])}
                   onClick={() => openLightbox(1)}
+                  onMouseEnter={() => warmLightboxPhoto(photos[1])}
+                  onTouchStart={() => warmLightboxPhoto(photos[1])}
                   alt=""
                   loading={imgLoading}
                   fetchPriority={imgPriority}
@@ -585,8 +632,10 @@ function FeedItemCardInner({
                   style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", cursor: "pointer", display: "block" }}
                 />
                 <ProgressiveFeedImg
-                  src={getPhotoDisplayUrl(photos[2].public_url, photos[2].storage_path, { width: 400 })}
+                  src={getFeedPhotoSrc(photos[2])}
                   onClick={() => openLightbox(2)}
+                  onMouseEnter={() => warmLightboxPhoto(photos[2])}
+                  onTouchStart={() => warmLightboxPhoto(photos[2])}
                   alt=""
                   loading={imgLoading}
                   fetchPriority={imgPriority}
@@ -612,8 +661,10 @@ function FeedItemCardInner({
                   return (
                     <ProgressiveFeedImg
                       key={photo.id || pIndex}
-                      src={getPhotoDisplayUrl(photo.public_url, photo.storage_path, { width: 400 })}
+                      src={getFeedPhotoSrc(photo)}
                       onClick={() => openLightbox(pIndex)}
+                      onMouseEnter={() => warmLightboxPhoto(photo)}
+                      onTouchStart={() => warmLightboxPhoto(photo)}
                       alt=""
                       loading={imgLoading}
                       fetchPriority={imgPriority}

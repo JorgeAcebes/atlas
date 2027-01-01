@@ -8,6 +8,7 @@ import { compareFeedRecords, areFeedItemsConnected } from "@/lib/feed-sort";
 import { fetchCombinedFeed } from "@/lib/feed-fetcher";
 import { filterFeedItems } from "@/lib/feed-filter";
 import { preloadImages } from "@/lib/image-preloader";
+import { getFeedPhotoWidth } from "@/lib/network-quality";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { SIGNED_OUT_EVENT } from "@/lib/events";
 import { usePeaksUnlocked } from "@/hooks/use-peaks-unlocked";
@@ -71,11 +72,13 @@ function collectFeedItemMediaUrls(items: any[]): string[] {
     if (avatarUrl) urls.push(avatarUrl);
 
     if (Array.isArray(item?.photos)) {
-      const thumbWidth = item.photos.length === 1 ? 800 : 400;
+      const thumbWidth = getFeedPhotoWidth(item.photos.length);
       for (const photo of item.photos.slice(0, 4)) {
-        const photoUrl = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path, {
-          width: thumbWidth,
-        });
+        const photoUrl = getPhotoDisplayUrl(
+          photo?.public_url,
+          photo?.storage_path,
+          thumbWidth ? { width: thumbWidth } : undefined
+        );
         if (photoUrl) urls.push(photoUrl);
       }
     }

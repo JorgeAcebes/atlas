@@ -1,8 +1,9 @@
 "use client";
 
 import { SIGNED_OUT_EVENT } from "@/lib/events";
+import { isDataSaverEnabled } from "@/lib/network-quality";
 
-export const ATLAS_PHOTOS_CACHE_NAME = "atlas-photos-v17";
+export const ATLAS_PHOTOS_CACHE_NAME = "atlas-photos-v18";
 
 const preloadedImageUrls = new Set<string>();
 const decodedImageUrls = new Set<string>();
@@ -78,13 +79,6 @@ export function getCachedLightboxUrl(url: string): string {
   objectUrlCache.delete(url);
   objectUrlCache.set(url, cached);
   return cached;
-}
-
-function isDataSaverEnabled(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (!conn) return false;
-  return Boolean(conn.saveData) || conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
 }
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {

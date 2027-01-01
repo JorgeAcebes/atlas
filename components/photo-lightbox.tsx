@@ -29,8 +29,14 @@ function resolveLightboxUrls(photo: LightboxPhoto, retryCount: number) {
     !baseFullUrl || retryCount === 0
       ? getCachedLightboxUrl(baseFullUrl)
       : `${baseFullUrl}${baseFullUrl.includes("?") ? "&" : "?"}_r=${retryCount}`;
-  const rawThumbUrl = getPhotoDisplayUrl(photo.public_url, (photo as any).storage_path, { width: 400 });
-  const thumbUrl = rawThumbUrl && rawThumbUrl !== baseFullUrl ? rawThumbUrl : "";
+  const rawThumb800 = getPhotoDisplayUrl(photo.public_url, (photo as any).storage_path, { width: 800 });
+  const rawThumb400 = getPhotoDisplayUrl(photo.public_url, (photo as any).storage_path, { width: 400 });
+  const thumbUrl =
+    rawThumb800 && rawThumb800 !== baseFullUrl && isImagePreloaded(rawThumb800)
+      ? rawThumb800
+      : rawThumb400 && rawThumb400 !== baseFullUrl
+      ? rawThumb400
+      : "";
   return { baseFullUrl, fullUrl, thumbUrl };
 }
 

@@ -2,6 +2,7 @@ import { predefinedCategories } from "@/data/experiences";
 import { isUnknownDate } from "@/lib/date-utils";
 import { sortPhotosByTime } from "@/lib/image-utils";
 import { compareFeedRecords } from "@/lib/feed-sort";
+import { getFeedPhotoWidth } from "@/lib/network-quality";
 import { getPhotoDisplayUrl } from "@/lib/photo-client";
 import { supabase } from "@/lib/supabase";
 
@@ -380,11 +381,13 @@ export async function fetchCombinedFeed(
       : "";
     if (avatarUrl) preloadSet.add(avatarUrl);
     if (Array.isArray(feedItem.photos)) {
-      const thumbWidth = feedItem.photos.length === 1 ? 800 : 400;
+      const thumbWidth = getFeedPhotoWidth(feedItem.photos.length);
       for (const photo of feedItem.photos.slice(0, 4)) {
-        const url = getPhotoDisplayUrl(photo?.public_url, photo?.storage_path, {
-          width: thumbWidth,
-        });
+        const url = getPhotoDisplayUrl(
+          photo?.public_url,
+          photo?.storage_path,
+          thumbWidth ? { width: thumbWidth } : undefined
+        );
         if (url) preloadSet.add(url);
         if (preloadSet.size >= 18) break;
       }
