@@ -44,6 +44,45 @@ export async function DELETE(
     });
   }
 
+  const url = new URL(request.url);
+  const permanent = url.searchParams.get("permanent") === "true";
+
+  if (permanent) {
+    const { data, error } = await adminClient
+      .from("api_keys")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", guard.auth.userId)
+      .not("revoked_at", "is", null)
+      .select("id, name, key_prefix, revoked_at")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[API Keys DELETE permanent] Database error:", error.message);
+      return problemResponse({
+        status: 500,
+        code: "database_error",
+        title: "Error al eliminar API Key",
+        detail: "Error interno de base de datos.",
+        headers: guard.headers,
+        baseUrl: guard.baseUrl,
+      });
+    }
+
+    if (!data) {
+      return problemResponse({
+        status: 404,
+        code: "api_key_not_found",
+        title: "API Key revocada no encontrada",
+        detail: "No existe ninguna API Key revocada con ese ID para este usuario.",
+        headers: guard.headers,
+        baseUrl: guard.baseUrl,
+      });
+    }
+
+    return jsonResponse({ deleted: true, key: data }, 200, guard.headers);
+  }
+
   const revokedAt = new Date().toISOString();
 
   const { data, error } = await adminClient

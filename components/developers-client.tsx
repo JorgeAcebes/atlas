@@ -19,8 +19,6 @@ interface ApiKeyItem {
   created_at: string;
 }
 
-type SnippetTab = "mcp" | "multipart" | "base64" | "presigned";
-
 const ALL_SCOPES = [
   { id: "read", label: "read (perfil, registros, fotos)" },
   { id: "photos:write", label: "photos:write (subir, editar y borrar fotos)" },
@@ -46,9 +44,12 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
   const [creating, setCreating] = useState(false);
   const [newlyCreatedSecret, setNewlyCreatedSecret] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<SnippetTab>("mcp");
-  const [keyPendingRevoke, setKeyPendingRevoke] = useState<ApiKeyItem | null>(null);
+  const [keyPendingAction, setKeyPendingAction] = useState<{
+    key: ApiKeyItem;
+    mode: "revoke" | "delete";
+  } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.origin) {
@@ -217,71 +218,34 @@ export function DevelopersClient({ initialOrigin }: { initialOrigin: string }) {
     }
   };
 
-  const tokenPlaceholder = newlyCreatedSecret || "atlas_live_YOUR_API_KEY";
-  const cleanOrigin = origin.replace(/\/+$/, "");
-
-  const snippets: Record<SnippetTab, { label: string; code: string }> = {
-    mcp: {
-      label: "MCP Config (JSON)",
-      code: JSON.stringify(
-        {
-          mcpServers: {
-            atlas: {
-              type: "http",
-              url: `${cleanOrigin}/mcp`,
-              headers: {
-                Authorization: `Bearer ${tokenPlaceholder}`,
-              },
-            },
-          },
-        },
-        null,
-        2
-      ),
-    },
-    multipart: {
-      label: "REST Multipart",
-      code: `curl -X POST "${cleanOrigin}/api/v1/photos" \\
-  -H "Authorization: Bearer ${tokenPlaceholder}" \\
-  -F "summit_id=country-jp" \\
-  -F "taken_on=2025-04-12" \\
-  -F "caption=Monte Fuji al amanecer" \\
-  -F "auto_create_record=true" \\
-  -F "file=@./fuji.jpg"`,
-    },
-    base64: {
-      label: "REST JSON Base64",
-      code: `curl -X POST "${cleanOrigin}/api/v1/photos" \\
-  -H "Authorization: Bearer ${tokenPlaceholder}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "summit_id": "granada",
-    "taken_on": "2025-07-20",
-    "caption": "Cumbre del Mulhacén",
-    "file_name": "mulhacen.jpg",
-    "image_base64": "data:image/jpeg;base64,/9j/4AAQ..."
-  }'`,
-    },
-    presigned: {
-      label: "Large Photo (3.2–15 MB)",
-      code: `# 1. Request presigned R2 PUT URL + upload_token
-INTENT=$(curl -s -X POST "${cleanOrigin}/api/v1/photos/upload-intent" \\
-  -H "Authorization: Bearer ${tokenPlaceholder}" \\
-  -H "Content-Type: application/json" \\
-  -d '{"summit_id":"country-is","file_name":"aurora.jpg","content_type":"image/jpeg","file_size":6291456,"taken_on":"2025-11-04"}')
-
-# 2. Upload raw bytes directly to Cloudflare R2
-curl -X PUT "$(echo $INTENT | jq -r .upload_url)" \\
-  -H "Content-Type: image/jpeg" \\
-  --data-binary @./aurora.jpg
-
-# 3. Verify, Sharp-optimize & register in Atlas
-curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
-  -H "Authorization: Bearer ${tokenPlaceholder}" \\
-  -H "Content-Type: application/json" \\
-  -d "{\\"upload_token\\":\\"$(echo $INTENT | jq -r .upload_token)\\"}"`,
-    },
+  const handleDeleteKey = async (keyId: string) => {
+    const token = await resolveAccessToken();
+    if (!token) return;
+    setKeysError("");
+    setDeletingId(keyId);
+    try {
+      const res = await fetch(`/api/v1/keys/${encodeURIComponent(keyId)}?permanent=true`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setKeysError(data?.detail || data?.error || "No se pudo eliminar la clave.");
+      } else {
+        await loadKeys();
+      }
+    } catch (err) {
+      setKeysError(
+        isNetworkError(err)
+          ? OFFLINE_INLINE_MESSAGE
+          : "Error de red al eliminar la API Key."
+      );
+    } finally {
+      setDeletingId(null);
+    }
   };
+
+  const cleanOrigin = origin.replace(/\/+$/, "");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
@@ -692,10 +656,16 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                         justifyContent: "space-between",
                         gap: "0.75rem",
                         flexWrap: "wrap",
-                        opacity: isRevoked || isExpired ? 0.65 : 1,
                       }}
                     >
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "0.2rem",
+                          opacity: isRevoked || isExpired ? 0.65 : 1,
+                        }}
+                      >
                         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                           <strong style={{ fontSize: "0.92rem" }}>{k.name}</strong>
                           <code
@@ -741,11 +711,11 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                         </div>
                       </div>
 
-                      {!isRevoked && (
+                      {!isRevoked ? (
                         <button
                           type="button"
                           disabled={revokingId === k.id}
-                          onClick={() => setKeyPendingRevoke(k)}
+                          onClick={() => setKeyPendingAction({ key: k, mode: "revoke" })}
                           className="button button--outline"
                           style={{
                             color: "#a34f3d",
@@ -761,6 +731,26 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
                           <Trash2 size={14} />
                           {revokingId === k.id ? "Revocando..." : "Revocar"}
                         </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={deletingId === k.id}
+                          onClick={() => setKeyPendingAction({ key: k, mode: "delete" })}
+                          className="button button--outline"
+                          style={{
+                            color: "#991b1b",
+                            borderColor: "#fecaca",
+                            fontSize: "0.8rem",
+                            padding: "0.35rem 0.65rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.3rem",
+                            opacity: deletingId === k.id ? 0.6 : 1,
+                          }}
+                        >
+                          <Trash2 size={14} />
+                          {deletingId === k.id ? "Eliminando..." : "Eliminar"}
+                        </button>
                       )}
                     </div>
                   );
@@ -771,108 +761,31 @@ curl -X POST "${cleanOrigin}/api/v1/photos/confirm" \\
         )}
       </section>
 
-      {/* Copy-Paste Integration Snippets */}
-      <section
-        style={{
-          background: "#fff",
-          border: "1px solid var(--line, #dce4da)",
-          borderRadius: "14px",
-          padding: "1.25rem 1.35rem",
-        }}
-      >
-        <h2
-          style={{
-            fontFamily: "var(--font-display)",
-            fontSize: "1.25rem",
-            margin: "0 0 0.75rem",
-            color: "var(--ink, #18342d)",
-          }}
-        >
-          Ejemplos de Integración (MCP &amp; REST)
-        </h2>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "0.85rem" }}>
-          {(Object.keys(snippets) as SnippetTab[]).map((tabKey) => (
-            <button
-              key={tabKey}
-              type="button"
-              onClick={() => setActiveTab(tabKey)}
-              style={{
-                padding: "0.4rem 0.75rem",
-                borderRadius: "999px",
-                border: "1px solid var(--line, #dce4da)",
-                background:
-                  activeTab === tabKey ? "var(--pine, #245f52)" : "var(--paper, #faf8f1)",
-                color: activeTab === tabKey ? "#fff" : "var(--ink, #18342d)",
-                fontSize: "0.82rem",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {snippets[tabKey].label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ position: "relative" }}>
-          <button
-            type="button"
-            onClick={() => copyText(`snippet-${activeTab}`, snippets[activeTab].code)}
-            style={{
-              position: "absolute",
-              top: "0.65rem",
-              right: "0.65rem",
-              background: "rgba(255,255,255,0.92)",
-              border: "1px solid #cbd5cf",
-              borderRadius: "6px",
-              padding: "0.3rem 0.55rem",
-              fontSize: "0.75rem",
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.3rem",
-            }}
-          >
-            {copiedId === `snippet-${activeTab}` ? <Check size={13} /> : <Copy size={13} />}
-            {copiedId === `snippet-${activeTab}` ? "Copiado" : "Copiar"}
-          </button>
-          <pre
-            style={{
-              margin: 0,
-              padding: "1rem",
-              paddingRight: "5.5rem",
-              background: "#132924",
-              color: "#eaf2ef",
-              borderRadius: "10px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "0.78rem",
-              lineHeight: 1.55,
-              overflowX: "auto",
-            }}
-          >
-            <code>{snippets[activeTab].code}</code>
-          </pre>
-        </div>
-      </section>
-
       {showAuthDialog && (
         <AuthDialog initialTab="login" onClose={() => setShowAuthDialog(false)} />
       )}
 
       <ConfirmModal
-        isOpen={Boolean(keyPendingRevoke)}
+        isOpen={Boolean(keyPendingAction)}
         message={
-          keyPendingRevoke
-            ? `¿Seguro que quieres revocar la API Key "${keyPendingRevoke.name}"? Dejará de funcionar al instante.`
+          keyPendingAction
+            ? keyPendingAction.mode === "revoke"
+              ? `¿Seguro que quieres revocar la API Key "${keyPendingAction.key.name}"? Dejará de funcionar al instante.`
+              : `¿Seguro que quieres eliminar definitivamente la API Key revocada "${keyPendingAction.key.name}"? Esta acción no se puede deshacer.`
             : ""
         }
-        confirmText="Revocar"
+        confirmText={keyPendingAction?.mode === "delete" ? "Eliminar" : "Revocar"}
         cancelText="Cancelar"
-        onCancel={() => setKeyPendingRevoke(null)}
+        onCancel={() => setKeyPendingAction(null)}
         onConfirm={() => {
-          const id = keyPendingRevoke?.id;
-          setKeyPendingRevoke(null);
-          if (id) handleRevokeKey(id);
+          const action = keyPendingAction;
+          setKeyPendingAction(null);
+          if (!action) return;
+          if (action.mode === "delete") {
+            void handleDeleteKey(action.key.id);
+          } else {
+            void handleRevokeKey(action.key.id);
+          }
         }}
       />
     </div>

@@ -79,15 +79,12 @@ export function TrackerFooter({ isPeaks }: { isPeaks: boolean }) {
           <a href="/terminos" style={{ color: "var(--muted)", textDecoration: "underline" }}>
             Términos y Condiciones
           </a>
-          <span style={{ color: "var(--line)", opacity: 0.8 }}>•</span>
           <a href="/privacidad" style={{ color: "var(--muted)", textDecoration: "underline" }}>
             Privacidad y Cookies
           </a>
-          <span style={{ color: "var(--line)", opacity: 0.8 }}>•</span>
           <a href="/developers" style={{ color: "var(--muted)", textDecoration: "underline" }}>
             API &amp; MCP
           </a>
-          <span style={{ color: "var(--line)", opacity: 0.8 }}>•</span>
           <a
             href="mailto:atlas.maplog@gmail.com"
             style={{ color: "var(--muted)", textDecoration: "underline" }}
